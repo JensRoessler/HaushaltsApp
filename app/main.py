@@ -1,1 +1,499 @@
-# Placeholder – wird in BLI 3 implementiert.
+"""FastAPI-Anwendung, Static-Mount und REST-API-Endpunkte."""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from app.db import BASE_DIR, DEFAULT_DB_PATH, get_connection, init_db
+from app.normalizer import DEFAULT_PROFILES_PATH, import_csv_bytes
+from app.rules_engine import apply_rules, preview_rule, validate_rule_spec
+
+STATIC_DIR = BASE_DIR / "static"
+CATEGORIES_PATH = BASE_DIR / "config" / "categories.json"
+
+
+class TransactionPatch(BaseModel):
+    category: str | None = None
+    tx_type: Literal["income", "expense", "transfer"] | None = None
+
+
+class RuleBase(BaseModel):
+    name: str | None = None
+    priority: int = Field(default=100, ge=0)
+    match_field: Literal["iban", "mandate_ref", "counterparty", "purpose"]
+    match_type: Literal["exact", "contains", "regex"]
+    pattern: str
+    target_category: str
+    target_tx_type: Literal["income", "expense", "transfer"]
+    active: int = Field(default=1, ge=0, le=1)
+
+
+class RuleCreate(RuleBase):
+    apply_immediately: bool = True
+    overwrite_manual: bool = False
+
+
+class RuleUpdate(BaseModel):
+    name: str | None = None
+    priority: int | None = Field(default=None, ge=0)
+    match_field: Literal["iban", "mandate_ref", "counterparty", "purpose"] | None = None
+    match_type: Literal["exact", "contains", "regex"] | None = None
+    pattern: str | None = None
+    target_category: str | None = None
+    target_tx_type: Literal["income", "expense", "transfer"] | None = None
+    active: int | None = Field(default=None, ge=0, le=1)
+
+
+class RulePreviewRequest(BaseModel):
+    match_field: Literal["iban", "mandate_ref", "counterparty", "purpose"]
+    match_type: Literal["exact", "contains", "regex"]
+    pattern: str
+    target_category: str = "Vorschau"
+    target_tx_type: Literal["income", "expense", "transfer"] = "expense"
+
+
+class RuleApplyRequest(BaseModel):
+    only_uncategorized: bool = False
+    overwrite_manual: bool = False
+
+
+def _get_db_path(request: Request) -> Path:
+    return Path(getattr(request.app.state, "db_path", DEFAULT_DB_PATH))
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    db_path = Path(getattr(application.state, "db_path", DEFAULT_DB_PATH))
+    init_db(db_path)
+    yield
+
+
+app = FastAPI(title="Lokales Haushaltsbuch", version="0.1.0", lifespan=lifespan)
+app.state.db_path = DEFAULT_DB_PATH
+
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def serve_index() -> FileResponse:
+    index_path = STATIC_DIR / "index.html"
+    if not index_path.exists():
+        raise HTTPException(status_code=404, detail="index.html nicht gefunden")
+    return FileResponse(index_path)
+
+
+@app.get("/api/profiles")
+def list_profiles() -> dict[str, Any]:
+    if not DEFAULT_PROFILES_PATH.exists():
+        return {"profiles": []}
+    with DEFAULT_PROFILES_PATH.open("r", encoding="utf-8") as f:
+        profiles = json.load(f)
+    return {
+        "profiles": [
+            {"name": name, "description": cfg.get("description", name)}
+            for name, cfg in profiles.items()
+        ]
+    }
+
+
+@app.get("/api/categories")
+def list_categories(request: Request) -> dict[str, list[str]]:
+    db_path = _get_db_path(request)
+    init_db(db_path)
+
+    ordered: list[str] = []
+    seen: set[str] = set()
+
+    if CATEGORIES_PATH.exists():
+        with CATEGORIES_PATH.open("r", encoding="utf-8") as f:
+            data = json.load(f)
+        for cat in data.get("categories", []):
+            cat_clean = str(cat).strip()
+            if cat_clean and cat_clean not in seen:
+                seen.add(cat_clean)
+                ordered.append(cat_clean)
+
+    with get_connection(db_path) as conn:
+        tx_cats = conn.execute(
+            "SELECT DISTINCT category FROM transactions WHERE category IS NOT NULL AND category != ''"
+        ).fetchall()
+        rule_cats = conn.execute(
+            "SELECT DISTINCT target_category FROM rules WHERE target_category IS NOT NULL AND target_category != ''"
+        ).fetchall()
+
+    extra: list[str] = []
+    for row in list(tx_cats) + list(rule_cats):
+        cat_clean = str(row[0]).strip()
+        if cat_clean and cat_clean not in seen:
+            seen.add(cat_clean)
+            extra.append(cat_clean)
+
+    return {"categories": ordered + sorted(extra, key=str.lower)}
+
+
+@app.post("/api/import")
+async def import_csv(
+    request: Request,
+    file: UploadFile = File(...),
+    account_name: str = Form("Girokonto"),
+    profile_name: str = Form("default_de"),
+) -> dict[str, Any]:
+    db_path = _get_db_path(request)
+    raw_bytes = await file.read()
+    try:
+        import_stats = import_csv_bytes(
+            raw_bytes=raw_bytes,
+            account_name=account_name,
+            profile_name=profile_name,
+            db_path=db_path,
+            profiles_path=DEFAULT_PROFILES_PATH,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    rules_stats = apply_rules(db_path=db_path, only_uncategorized=True, overwrite_manual=False)
+    return {
+        **import_stats,
+        "rules_applied": rules_stats,
+    }
+
+
+@app.get("/api/transactions")
+def list_transactions(
+    request: Request,
+    month: str | None = None,
+    category: str | None = None,
+    tx_type: str | None = None,
+    status: str | None = None,
+    search: str | None = None,
+) -> dict[str, Any]:
+    db_path = _get_db_path(request)
+    init_db(db_path)
+
+    clauses: list[str] = []
+    params: list[Any] = []
+
+    if month:
+        clauses.append("booking_date LIKE ?")
+        params.append(f"{month.strip()}%")
+    if category:
+        clauses.append("category = ?")
+        params.append(category.strip())
+    if tx_type:
+        clauses.append("tx_type = ?")
+        params.append(tx_type.strip())
+    if status == "uncategorized":
+        clauses.append("category_source = 'uncategorized'")
+    if search:
+        term = f"%{search.strip()}%"
+        clauses.append(
+            "(COALESCE(counterparty, '') LIKE ? OR COALESCE(purpose, '') LIKE ? "
+            "OR COALESCE(iban, '') LIKE ? OR COALESCE(category, '') LIKE ? "
+            "OR COALESCE(account_name, '') LIKE ?)"
+        )
+        params.extend([term, term, term, term, term])
+
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    query = f"""
+        SELECT id, dedup_hash, account_name, booking_date, amount_cents,
+               counterparty, iban, mandate_ref, purpose, category,
+               tx_type, category_source, matched_rule_id, created_at
+        FROM transactions
+        {where_sql}
+        ORDER BY booking_date DESC, id DESC
+    """
+    with get_connection(db_path) as conn:
+        rows = [dict(r) for r in conn.execute(query, params).fetchall()]
+
+    return {"transactions": rows, "count": len(rows)}
+
+
+@app.patch("/api/transactions/{tx_id}")
+def patch_transaction(tx_id: int, payload: TransactionPatch, request: Request) -> dict[str, Any]:
+    db_path = _get_db_path(request)
+    init_db(db_path)
+
+    with get_connection(db_path) as conn:
+        existing = conn.execute("SELECT * FROM transactions WHERE id = ?", (tx_id,)).fetchone()
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Buchung nicht gefunden")
+
+        new_category = (
+            payload.category.strip() if payload.category is not None else existing["category"]
+        )
+        if new_category == "":
+            new_category = None
+        new_tx_type = payload.tx_type if payload.tx_type is not None else existing["tx_type"]
+
+        conn.execute(
+            """
+            UPDATE transactions
+            SET category = ?, tx_type = ?, category_source = 'manual', matched_rule_id = NULL
+            WHERE id = ?
+            """,
+            (new_category, new_tx_type, tx_id),
+        )
+        conn.commit()
+        updated = conn.execute("SELECT * FROM transactions WHERE id = ?", (tx_id,)).fetchone()
+
+    return {"transaction": dict(updated)}
+
+
+@app.get("/api/rules")
+def list_rules(request: Request) -> dict[str, Any]:
+    db_path = _get_db_path(request)
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute("SELECT * FROM rules ORDER BY priority ASC, id ASC").fetchall()
+        ]
+    return {"rules": rows}
+
+
+@app.post("/api/rules", status_code=201)
+def create_rule(payload: RuleCreate, request: Request) -> dict[str, Any]:
+    db_path = _get_db_path(request)
+    init_db(db_path)
+
+    rule_data = payload.model_dump()
+    try:
+        validate_rule_spec(rule_data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO rules (
+                name, priority, match_field, match_type, pattern,
+                target_category, target_tx_type, active
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                (payload.name or "").strip() or None,
+                payload.priority,
+                payload.match_field,
+                payload.match_type,
+                payload.pattern.strip(),
+                payload.target_category.strip(),
+                payload.target_tx_type,
+                payload.active,
+            ),
+        )
+        conn.commit()
+        rule_id = cursor.lastrowid
+        created = dict(conn.execute("SELECT * FROM rules WHERE id = ?", (rule_id,)).fetchone())
+
+    apply_stats = None
+    if payload.apply_immediately and payload.active == 1:
+        apply_stats = apply_rules(
+            db_path=db_path,
+            only_uncategorized=False,
+            overwrite_manual=payload.overwrite_manual,
+        )
+
+    return {"rule": created, "apply_stats": apply_stats}
+
+
+@app.patch("/api/rules/{rule_id}")
+def update_rule(rule_id: int, payload: RuleUpdate, request: Request) -> dict[str, Any]:
+    db_path = _get_db_path(request)
+    init_db(db_path)
+
+    with get_connection(db_path) as conn:
+        existing = conn.execute("SELECT * FROM rules WHERE id = ?", (rule_id,)).fetchone()
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Regel nicht gefunden")
+
+        merged = dict(existing)
+        for key, value in payload.model_dump(exclude_unset=True).items():
+            merged[key] = value
+
+        try:
+            validate_rule_spec(merged)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        conn.execute(
+            """
+            UPDATE rules
+            SET name = ?, priority = ?, match_field = ?, match_type = ?, pattern = ?,
+                target_category = ?, target_tx_type = ?, active = ?
+            WHERE id = ?
+            """,
+            (
+                (merged["name"] or "").strip() or None,
+                merged["priority"],
+                merged["match_field"],
+                merged["match_type"],
+                merged["pattern"].strip(),
+                merged["target_category"].strip(),
+                merged["target_tx_type"],
+                merged["active"],
+                rule_id,
+            ),
+        )
+        conn.commit()
+        updated = dict(conn.execute("SELECT * FROM rules WHERE id = ?", (rule_id,)).fetchone())
+
+    return {"rule": updated}
+
+
+@app.delete("/api/rules/{rule_id}")
+def delete_rule(rule_id: int, request: Request) -> dict[str, Any]:
+    db_path = _get_db_path(request)
+    init_db(db_path)
+
+    with get_connection(db_path) as conn:
+        cursor = conn.execute("DELETE FROM rules WHERE id = ?", (rule_id,))
+        conn.commit()
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Regel nicht gefunden")
+
+    return {"deleted": True, "id": rule_id}
+
+
+@app.post("/api/rules/preview")
+def preview_rule_endpoint(payload: RulePreviewRequest, request: Request) -> dict[str, Any]:
+    db_path = _get_db_path(request)
+    try:
+        return preview_rule(payload.model_dump(), db_path=db_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/rules/apply")
+def apply_rules_endpoint(
+    request: Request,
+    payload: RuleApplyRequest | None = None,
+) -> dict[str, int]:
+    db_path = _get_db_path(request)
+    opts = payload or RuleApplyRequest()
+    return apply_rules(
+        db_path=db_path,
+        only_uncategorized=opts.only_uncategorized,
+        overwrite_manual=opts.overwrite_manual,
+    )
+
+
+@app.get("/api/analytics")
+def get_analytics(
+    request: Request,
+    date_from: str | None = Query(default=None, alias="from"),
+    date_to: str | None = Query(default=None, alias="to"),
+) -> dict[str, Any]:
+    db_path = _get_db_path(request)
+    init_db(db_path)
+
+    clauses: list[str] = ["tx_type != 'transfer'"]
+    params: list[Any] = []
+    if date_from:
+        clauses.append("booking_date >= ?")
+        params.append(date_from.strip())
+    if date_to:
+        clauses.append("booking_date <= ?")
+        params.append(date_to.strip())
+
+    where_sql = f"WHERE {' AND '.join(clauses)}"
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            f"""
+            SELECT amount_cents, category, tx_type, category_source
+            FROM transactions
+            {where_sql}
+            """,
+            params,
+        ).fetchall()
+
+    income_by_cat: dict[str, int] = defaultdict(int)
+    expense_by_cat: dict[str, int] = defaultdict(int)
+    total_income_cents = 0
+    total_expense_cents = 0
+    uncategorized_count = 0
+
+    for row in rows:
+        amount_cents = int(row["amount_cents"])
+        tx_type = row["tx_type"]
+        cat = row["category"] or "Unkategorisiert"
+
+        if row["category_source"] == "uncategorized":
+            uncategorized_count += 1
+
+        if tx_type == "income":
+            total_income_cents += amount_cents
+            income_by_cat[cat] += amount_cents
+        elif tx_type == "expense":
+            expense_val = -amount_cents
+            total_expense_cents += expense_val
+            expense_by_cat[cat] += expense_val
+
+    pie_expenses = [
+        {"name": cat, "value_cents": val}
+        for cat, val in sorted(expense_by_cat.items(), key=lambda x: x[1], reverse=True)
+        if val > 0
+    ]
+
+    # Sankey-Daten mit Präfix-Schutz gegen Zyklen bei gleichnamigen Kategorien
+    sankey_nodes: list[dict[str, str]] = []
+    sankey_links: list[dict[str, Any]] = []
+
+    positive_incomes = [(cat, val) for cat, val in income_by_cat.items() if val > 0]
+    positive_expenses = [(cat, val) for cat, val in expense_by_cat.items() if val > 0]
+
+    total_in = sum(val for _, val in positive_incomes)
+    total_out = sum(val for _, val in positive_expenses)
+
+    if total_in > 0 or total_out > 0:
+        sankey_nodes.append({"name": "budget", "display_name": "Gesamtbudget"})
+
+        for cat, val in sorted(positive_incomes, key=lambda x: x[1], reverse=True):
+            node_id = f"in:{cat}"
+            sankey_nodes.append({"name": node_id, "display_name": cat})
+            sankey_links.append({"source": node_id, "target": "budget", "value_cents": val})
+
+        for cat, val in sorted(positive_expenses, key=lambda x: x[1], reverse=True):
+            node_id = f"out:{cat}"
+            sankey_nodes.append({"name": node_id, "display_name": cat})
+            sankey_links.append({"source": "budget", "target": node_id, "value_cents": val})
+
+        if total_in > total_out:
+            sankey_nodes.append({"name": "out:Ersparnis", "display_name": "Ersparnis"})
+            sankey_links.append(
+                {"source": "budget", "target": "out:Ersparnis", "value_cents": total_in - total_out}
+            )
+        elif total_out > total_in:
+            sankey_nodes.append(
+                {"name": "in:Rücklagen / Defizit", "display_name": "Rücklagen / Defizit"}
+            )
+            sankey_links.append(
+                {
+                    "source": "in:Rücklagen / Defizit",
+                    "target": "budget",
+                    "value_cents": total_out - total_in,
+                }
+            )
+
+    return {
+        "kpis": {
+            "income_cents": total_income_cents,
+            "expense_cents": total_expense_cents,
+            "balance_cents": total_income_cents - total_expense_cents,
+            "uncategorized_count": uncategorized_count,
+        },
+        "pie_expenses": pie_expenses,
+        "sankey": {
+            "nodes": sankey_nodes,
+            "links": sankey_links,
+        },
+    }
