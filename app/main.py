@@ -1,12 +1,10 @@
 """FastAPI-Anwendung, Static-Mount und REST-API-Endpunkte."""
 
-from __future__ import annotations
-
 import json
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
@@ -93,7 +91,7 @@ def serve_index() -> FileResponse:
 
 
 @app.get("/api/profiles")
-def list_profiles() -> dict[str, Any]:
+def list_profiles() -> Dict[str, Any]:
     if not DEFAULT_PROFILES_PATH.exists():
         return {"profiles": []}
     with DEFAULT_PROFILES_PATH.open("r", encoding="utf-8") as f:
@@ -107,11 +105,11 @@ def list_profiles() -> dict[str, Any]:
 
 
 @app.get("/api/categories")
-def list_categories(request: Request) -> dict[str, list[str]]:
+def list_categories(request: Request) -> Dict[str, List[str]]:
     db_path = _get_db_path(request)
     init_db(db_path)
 
-    ordered: list[str] = []
+    ordered: List[str] = []
     seen: set[str] = set()
 
     if CATEGORIES_PATH.exists():
@@ -131,7 +129,7 @@ def list_categories(request: Request) -> dict[str, list[str]]:
             "SELECT DISTINCT target_category FROM rules WHERE target_category IS NOT NULL AND target_category != ''"
         ).fetchall()
 
-    extra: list[str] = []
+    extra: List[str] = []
     for row in list(tx_cats) + list(rule_cats):
         cat_clean = str(row[0]).strip()
         if cat_clean and cat_clean not in seen:
@@ -147,7 +145,7 @@ async def import_csv(
     file: UploadFile = File(...),
     account_name: str = Form("Girokonto"),
     profile_name: str = Form("default_de"),
-) -> dict[str, Any]:
+) -> Dict[str, Any]:
     db_path = _get_db_path(request)
     raw_bytes = await file.read()
     try:
@@ -176,12 +174,12 @@ def list_transactions(
     tx_type: Optional[str] = None,
     status: Optional[str] = None,
     search: Optional[str] = None,
-) -> dict[str, Any]:
+) -> Dict[str, Any]:
     db_path = _get_db_path(request)
     init_db(db_path)
 
-    clauses: list[str] = []
-    params: list[Any] = []
+    clauses: List[str] = []
+    params: List[Any] = []
 
     if month:
         clauses.append("booking_date LIKE ?")
@@ -219,7 +217,7 @@ def list_transactions(
 
 
 @app.patch("/api/transactions/{tx_id}")
-def patch_transaction(tx_id: int, payload: TransactionPatch, request: Request) -> dict[str, Any]:
+def patch_transaction(tx_id: int, payload: TransactionPatch, request: Request) -> Dict[str, Any]:
     db_path = _get_db_path(request)
     init_db(db_path)
 
@@ -250,7 +248,7 @@ def patch_transaction(tx_id: int, payload: TransactionPatch, request: Request) -
 
 
 @app.get("/api/rules")
-def list_rules(request: Request) -> dict[str, Any]:
+def list_rules(request: Request) -> Dict[str, Any]:
     db_path = _get_db_path(request)
     init_db(db_path)
     with get_connection(db_path) as conn:
@@ -262,7 +260,7 @@ def list_rules(request: Request) -> dict[str, Any]:
 
 
 @app.post("/api/rules", status_code=201)
-def create_rule(payload: RuleCreate, request: Request) -> dict[str, Any]:
+def create_rule(payload: RuleCreate, request: Request) -> Dict[str, Any]:
     db_path = _get_db_path(request)
     init_db(db_path)
 
@@ -307,7 +305,7 @@ def create_rule(payload: RuleCreate, request: Request) -> dict[str, Any]:
 
 
 @app.patch("/api/rules/{rule_id}")
-def update_rule(rule_id: int, payload: RuleUpdate, request: Request) -> dict[str, Any]:
+def update_rule(rule_id: int, payload: RuleUpdate, request: Request) -> Dict[str, Any]:
     db_path = _get_db_path(request)
     init_db(db_path)
 
@@ -351,7 +349,7 @@ def update_rule(rule_id: int, payload: RuleUpdate, request: Request) -> dict[str
 
 
 @app.delete("/api/rules/{rule_id}")
-def delete_rule(rule_id: int, request: Request) -> dict[str, Any]:
+def delete_rule(rule_id: int, request: Request) -> Dict[str, Any]:
     db_path = _get_db_path(request)
     init_db(db_path)
 
@@ -365,7 +363,7 @@ def delete_rule(rule_id: int, request: Request) -> dict[str, Any]:
 
 
 @app.post("/api/rules/preview")
-def preview_rule_endpoint(payload: RulePreviewRequest, request: Request) -> dict[str, Any]:
+def preview_rule_endpoint(payload: RulePreviewRequest, request: Request) -> Dict[str, Any]:
     db_path = _get_db_path(request)
     try:
         return preview_rule(payload.model_dump(), db_path=db_path)
@@ -377,7 +375,7 @@ def preview_rule_endpoint(payload: RulePreviewRequest, request: Request) -> dict
 def apply_rules_endpoint(
     request: Request,
     payload: Optional[RuleApplyRequest] = None,
-) -> dict[str, int]:
+) -> Dict[str, int]:
     db_path = _get_db_path(request)
     opts = payload or RuleApplyRequest()
     return apply_rules(
@@ -392,12 +390,12 @@ def get_analytics(
     request: Request,
     date_from: Optional[str] = Query(default=None, alias="from"),
     date_to: Optional[str] = Query(default=None, alias="to"),
-) -> dict[str, Any]:
+) -> Dict[str, Any]:
     db_path = _get_db_path(request)
     init_db(db_path)
 
-    clauses: list[str] = ["tx_type != 'transfer'"]
-    params: list[Any] = []
+    clauses: List[str] = ["tx_type != 'transfer'"]
+    params: List[Any] = []
     if date_from:
         clauses.append("booking_date >= ?")
         params.append(date_from.strip())
@@ -416,8 +414,8 @@ def get_analytics(
             params,
         ).fetchall()
 
-    income_by_cat: dict[str, int] = defaultdict(int)
-    expense_by_cat: dict[str, int] = defaultdict(int)
+    income_by_cat: Dict[str, int] = defaultdict(int)
+    expense_by_cat: Dict[str, int] = defaultdict(int)
     total_income_cents = 0
     total_expense_cents = 0
     uncategorized_count = 0
@@ -445,8 +443,8 @@ def get_analytics(
     ]
 
     # Sankey-Daten mit Präfix-Schutz gegen Zyklen bei gleichnamigen Kategorien
-    sankey_nodes: list[dict[str, str]] = []
-    sankey_links: list[dict[str, Any]] = []
+    sankey_nodes: List[Dict[str, str]] = []
+    sankey_links: List[Dict[str, Any]] = []
 
     positive_incomes = [(cat, val) for cat, val in income_by_cat.items() if val > 0]
     positive_expenses = [(cat, val) for cat, val in expense_by_cat.items() if val > 0]
