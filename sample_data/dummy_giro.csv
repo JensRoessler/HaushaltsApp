@@ -1,0 +1,16 @@
+Buchungstag;Begünstigter/Zahlungspflichtiger;Kontonummer/IBAN;Mandatsreferenz;Verwendungszweck;Betrag;Info
+01.11.2026;Musterfirma GmbH;DE89370400440532013000;;Gehalt November 2026;3.450,00;Gebucht
+02.11.2026;Hausverwaltung Sonnenschein;DE12500105170648489890;MREF-MIETE-01;Miete Wohnung November 2026;-1.120,00;Gebucht
+03.11.2026;Stadtwerke Musterstadt;DE44500105175407324931;MREF-STROM-99;Abschlag Strom und Gas;-145,50;Gebucht
+04.11.2026;REWE Markt 421;DE75512108001245126199;;Einkauf Lebensmittel Filiale Nord;-68,45;Gebucht
+05.11.2026;Bäckerei Müller;DE21300209000106531065;;Brötchen und Kaffee;-4,80;Gebucht
+05.11.2026;Bäckerei Müller;DE21300209000106531065;;Brötchen und Kaffee;-4,80;Gebucht
+07.11.2026;StreamFlix Europe;DE98700202700020102030;MREF-SF-2026;Monatsabo Premium;-17,99;Gebucht
+10.11.2026;Eigenes Tagesgeldkonto;DE55500105170000112233;;Umbuchung Rücklage November;-500,00;Gebucht
+12.11.2026;EDEKA Center Süd;DE31500105170123456789;;Wocheneinkauf Gemüse und Getränke;-92,30;Gebucht
+14.11.2026;ÖPNV Verkehrsbetriebe;DE66500105170099887766;MREF-ABO-49;Deutschlandticket Abo;-58,00;Gebucht
+16.11.2026;Kiosk am Eck;;;"Zeitschrift und Fahrschein";-7,50;Gebucht
+18.11.2026;NordShop Online GmbH;DE19500105170055443322;;Bestellung Nr. 88412;-49,90;Gebucht
+20.11.2026;Apotheke zur Rose;DE82500105170077665544;;Medikamente Rezeptgebühr;-15,00;Gebucht
+22.11.2026;Flohmarkt Stand 42;;;Barzahlung Karte Trödel;-22,00;Gebucht
+25.11.2026;NordShop Online GmbH;DE19500105170055443322;;Erstattung Retoure Nr. 88412;19,90;Gebucht

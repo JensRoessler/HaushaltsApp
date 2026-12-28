@@ -1,0 +1,22 @@
+# Datenbanken & lokale Daten
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Importierte echte Kontoauszüge
+imports/*.csv
+!sample_data/*.csv
+
+# Python & Virtual Environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store

@@ -1,0 +1,26 @@
+{
+  "default_de": {
+    "description": "Generisches deutsches Bank-CSV-Profil",
+    "delimiter": ";",
+    "encoding": "utf-8-sig",
+    "fallback_encodings": ["cp1252", "latin-1"],
+    "date_format": "%d.%m.%Y",
+    "decimal_separator": ",",
+    "thousands_separator": ".",
+    "skip_rows": 0,
+    "auto_detect_header": true,
+    "skip_pending_status": ["Vorgemerkt", "PENDING"],
+    "columns": {
+      "booking_date": ["Buchungstag", "Buchungsdatum", "Datum"],
+      "counterparty": ["Begünstigter/Zahlungspflichtiger", "Empfänger", "Auftraggeber/Empfänger", "Name"],
+      "iban": ["Kontonummer/IBAN", "IBAN", "Konto/IBAN"],
+      "mandate_ref": ["Mandatsreferenz", "SEPA-Mandatsreferenz"],
+      "purpose": ["Verwendungszweck", "Buchungstext", "Beschreibung"],
+      "amount": ["Betrag", "Umsatz"],
+      "debit_column": ["Soll"],
+      "credit_column": ["Haben"],
+      "debit_credit_indicator": ["Soll/Haben", "S/H"],
+      "status": ["Info", "Status"]
+    }
+  }
+}
