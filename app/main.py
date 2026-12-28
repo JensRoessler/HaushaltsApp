@@ -6,7 +6,7 @@ import json
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
@@ -22,12 +22,12 @@ CATEGORIES_PATH = BASE_DIR / "config" / "categories.json"
 
 
 class TransactionPatch(BaseModel):
-    category: str | None = None
-    tx_type: Literal["income", "expense", "transfer"] | None = None
+    category: Optional[str] = None
+    tx_type: Optional[Literal["income", "expense", "transfer"]] = None
 
 
 class RuleBase(BaseModel):
-    name: str | None = None
+    name: Optional[str] = None
     priority: int = Field(default=100, ge=0)
     match_field: Literal["iban", "mandate_ref", "counterparty", "purpose"]
     match_type: Literal["exact", "contains", "regex"]
@@ -43,14 +43,14 @@ class RuleCreate(RuleBase):
 
 
 class RuleUpdate(BaseModel):
-    name: str | None = None
-    priority: int | None = Field(default=None, ge=0)
-    match_field: Literal["iban", "mandate_ref", "counterparty", "purpose"] | None = None
-    match_type: Literal["exact", "contains", "regex"] | None = None
-    pattern: str | None = None
-    target_category: str | None = None
-    target_tx_type: Literal["income", "expense", "transfer"] | None = None
-    active: int | None = Field(default=None, ge=0, le=1)
+    name: Optional[str] = None
+    priority: Optional[int] = Field(default=None, ge=0)
+    match_field: Optional[Literal["iban", "mandate_ref", "counterparty", "purpose"]] = None
+    match_type: Optional[Literal["exact", "contains", "regex"]] = None
+    pattern: Optional[str] = None
+    target_category: Optional[str] = None
+    target_tx_type: Optional[Literal["income", "expense", "transfer"]] = None
+    active: Optional[int] = Field(default=None, ge=0, le=1)
 
 
 class RulePreviewRequest(BaseModel):
@@ -171,11 +171,11 @@ async def import_csv(
 @app.get("/api/transactions")
 def list_transactions(
     request: Request,
-    month: str | None = None,
-    category: str | None = None,
-    tx_type: str | None = None,
-    status: str | None = None,
-    search: str | None = None,
+    month: Optional[str] = None,
+    category: Optional[str] = None,
+    tx_type: Optional[str] = None,
+    status: Optional[str] = None,
+    search: Optional[str] = None,
 ) -> dict[str, Any]:
     db_path = _get_db_path(request)
     init_db(db_path)
@@ -376,7 +376,7 @@ def preview_rule_endpoint(payload: RulePreviewRequest, request: Request) -> dict
 @app.post("/api/rules/apply")
 def apply_rules_endpoint(
     request: Request,
-    payload: RuleApplyRequest | None = None,
+    payload: Optional[RuleApplyRequest] = None,
 ) -> dict[str, int]:
     db_path = _get_db_path(request)
     opts = payload or RuleApplyRequest()
@@ -390,8 +390,8 @@ def apply_rules_endpoint(
 @app.get("/api/analytics")
 def get_analytics(
     request: Request,
-    date_from: str | None = Query(default=None, alias="from"),
-    date_to: str | None = Query(default=None, alias="to"),
+    date_from: Optional[str] = Query(default=None, alias="from"),
+    date_to: Optional[str] = Query(default=None, alias="to"),
 ) -> dict[str, Any]:
     db_path = _get_db_path(request)
     init_db(db_path)
