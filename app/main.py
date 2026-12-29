@@ -408,7 +408,10 @@ def get_analytics(
     db_path = _get_db_path(request)
     init_db(db_path)
 
-    clauses: List[str] = ["tx_type != 'transfer'"]
+    clauses: List[str] = [
+        "tx_type != 'transfer'",
+        "LOWER(COALESCE(category, '')) != 'umbuchung'",
+    ]
     params: List[Any] = []
     if date_from:
         clauses.append("booking_date >= ?")

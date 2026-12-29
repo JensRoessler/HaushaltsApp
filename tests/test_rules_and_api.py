@@ -167,6 +167,14 @@ class TestRulesAndAPI(unittest.TestCase):
         del_tx_again = self.client.delete(f"/api/transactions/{first_bakery_id}")
         self.assertEqual(del_tx_again.status_code, 404)
 
+        # 7. Buchung mit Kategorie 'Umbuchung' (auch bei tx_type='expense') wird aus Sankey/Analytics ausgeschlossen
+        all_txs = self.client.get("/api/transactions").json()["transactions"]
+        kiosk = next(t for t in all_txs if t["counterparty"] == "Kiosk am Eck")
+        self.client.patch(f"/api/transactions/{kiosk['id']}", json={"category": "Umbuchung", "tx_type": "expense"})
+        analytics_after = self.client.get("/api/analytics").json()
+        self.assertNotIn("Umbuchung", {i["name"] for i in analytics_after["pie_expenses"]})
+        self.assertNotIn("Umbuchung", {n["display_name"] for n in analytics_after["sankey"]["nodes"]})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -460,6 +460,17 @@
         typeTd.appendChild(typeSel);
         tr.appendChild(typeTd);
 
+        catInput.addEventListener("input", () => {
+          if (catInput.value.trim().toLowerCase() === "umbuchung") {
+            typeSel.value = "transfer";
+          }
+        });
+        typeSel.addEventListener("change", () => {
+          if (typeSel.value === "transfer" && !catInput.value.trim()) {
+            catInput.value = "Umbuchung";
+          }
+        });
+
         const actionTd = el("td", "action-cell");
         const saveBtn = el("button", "btn btn-secondary btn-sm", "Nur hier speichern");
         saveBtn.type = "button";
@@ -609,6 +620,17 @@
   document.getElementById("btn-run-preview").addEventListener("click", runRulePreview);
   ["rule-field", "rule-type"].forEach((id) => {
     document.getElementById(id).addEventListener("change", runRulePreview);
+  });
+  document.getElementById("rule-category").addEventListener("input", (e) => {
+    if (e.target.value.trim().toLowerCase() === "umbuchung") {
+      document.getElementById("rule-tx-type").value = "transfer";
+    }
+  });
+  document.getElementById("rule-tx-type").addEventListener("change", (e) => {
+    const catEl = document.getElementById("rule-category");
+    if (e.target.value === "transfer" && !catEl.value.trim()) {
+      catEl.value = "Umbuchung";
+    }
   });
 
   modalForm.addEventListener("submit", async (e) => {
