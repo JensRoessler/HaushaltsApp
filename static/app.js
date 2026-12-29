@@ -1,1 +1,761 @@
-// Placeholder – wird in BLI 4 implementiert.
+/* Lokales Haushaltsbuch – Frontend (Zero external requests, XSS-safe DOM rendering) */
+
+(function () {
+  "use strict";
+
+  const eurFmt = new Intl.NumberFormat("de-DE", {
+    style: "currency",
+    currency: "EUR",
+  });
+
+  function formatCents(cents) {
+    return eurFmt.format((Number(cents) || 0) / 100);
+  }
+
+  function showToast(message, isError = false) {
+    const toast = document.getElementById("toast");
+    toast.textContent = message;
+    toast.classList.toggle("error", isError);
+    toast.classList.remove("hidden");
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => {
+      toast.classList.add("hidden");
+    }, 3500);
+  }
+
+  async function apiJson(url, options = {}) {
+    const res = await fetch(url, options);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || `HTTP ${res.status}`);
+    }
+    return data;
+  }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  // --- Charts ---
+  let pieChart = null;
+  let sankeyChart = null;
+
+  function ensureCharts() {
+    if (typeof echarts === "undefined") return;
+    if (!pieChart) {
+      pieChart = echarts.init(document.getElementById("chart-pie"));
+    }
+    if (!sankeyChart) {
+      sankeyChart = echarts.init(document.getElementById("chart-sankey"));
+    }
+  }
+
+  function resizeCharts() {
+    if (pieChart) pieChart.resize();
+    if (sankeyChart) sankeyChart.resize();
+  }
+
+  window.addEventListener("resize", resizeCharts);
+
+  // --- Tab Navigation ---
+  const tabButtons = document.querySelectorAll(".tab-btn");
+  const tabPanels = document.querySelectorAll(".tab-panel");
+
+  function switchTab(tabName) {
+    tabButtons.forEach((btn) => {
+      const active = btn.dataset.tab === tabName;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    tabPanels.forEach((panel) => {
+      panel.classList.toggle("active", panel.id === `tab-${tabName}`);
+    });
+    if (tabName === "dashboard") {
+      loadAnalytics();
+      setTimeout(resizeCharts, 50);
+    } else if (tabName === "import") {
+      loadUncategorized();
+    } else if (tabName === "rules") {
+      loadRules();
+      loadAllTransactions();
+    }
+  }
+
+  tabButtons.forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  // --- Shared Metadata (Categories & Profiles) ---
+  async function loadCategories() {
+    try {
+      const data = await apiJson("/api/categories");
+      const dl = document.getElementById("categories-datalist");
+      dl.replaceChildren();
+      (data.categories || []).forEach((cat) => {
+        const opt = document.createElement("option");
+        opt.value = cat;
+        dl.appendChild(opt);
+      });
+    } catch (err) {
+      showToast(`Kategorien konnten nicht geladen werden: ${err.message}`, true);
+    }
+  }
+
+  async function loadProfiles() {
+    try {
+      const data = await apiJson("/api/profiles");
+      const sel = document.getElementById("profile-name");
+      sel.replaceChildren();
+      const profiles = data.profiles || [];
+      if (profiles.length === 0) {
+        const opt = el("option", null, "default_de");
+        opt.value = "default_de";
+        sel.appendChild(opt);
+      } else {
+        profiles.forEach((p) => {
+          const opt = el("option", null, `${p.name} – ${p.description}`);
+          opt.value = p.name;
+          sel.appendChild(opt);
+        });
+      }
+    } catch (err) {
+      showToast(`Profile konnten nicht geladen werden: ${err.message}`, true);
+    }
+  }
+
+  // --- Tab 1: Dashboard & Analytics ---
+  async function loadAnalytics() {
+    const fromVal = document.getElementById("filter-from").value;
+    const toVal = document.getElementById("filter-to").value;
+    const params = new URLSearchParams();
+    if (fromVal) params.set("from", fromVal);
+    if (toVal) params.set("to", toVal);
+
+    try {
+      const qs = params.toString();
+      const data = await apiJson(`/api/analytics${qs ? `?${qs}` : ""}`);
+      const kpis = data.kpis || {};
+
+      document.getElementById("kpi-income").textContent = formatCents(kpis.income_cents);
+      document.getElementById("kpi-expense").textContent = formatCents(kpis.expense_cents);
+      const balEl = document.getElementById("kpi-balance");
+      balEl.textContent = formatCents(kpis.balance_cents);
+      balEl.classList.toggle("text-income", (kpis.balance_cents || 0) > 0);
+      balEl.classList.toggle("text-expense", (kpis.balance_cents || 0) < 0);
+
+      const uncatCount = kpis.uncategorized_count || 0;
+      document.getElementById("kpi-uncategorized").textContent = String(uncatCount);
+      updateUncatBadge(uncatCount);
+
+      renderPieChart(data.pie_expenses || []);
+      renderSankeyChart(data.sankey || { nodes: [], links: [] });
+    } catch (err) {
+      showToast(`Analytics-Fehler: ${err.message}`, true);
+    }
+  }
+
+  function updateUncatBadge(count) {
+    const badge = document.getElementById("uncategorized-badge");
+    badge.textContent = String(count);
+    badge.classList.toggle("hidden", count <= 0);
+  }
+
+  function renderPieChart(items) {
+    ensureCharts();
+    const chartDom = document.getElementById("chart-pie");
+    const emptyDom = document.getElementById("chart-pie-empty");
+
+    if (!items || items.length === 0) {
+      chartDom.classList.add("hidden");
+      emptyDom.classList.remove("hidden");
+      if (pieChart) pieChart.clear();
+      return;
+    }
+
+    chartDom.classList.remove("hidden");
+    emptyDom.classList.add("hidden");
+    if (!pieChart) return;
+
+    pieChart.setOption({
+      tooltip: {
+        trigger: "item",
+        formatter: (p) => `${p.name}: ${eurFmt.format(p.value)} (${p.percent}%)`,
+      },
+      legend: {
+        type: "scroll",
+        bottom: 0,
+      },
+      series: [
+        {
+          name: "Ausgaben",
+          type: "pie",
+          radius: ["42%", "70%"],
+          center: ["50%", "45%"],
+          itemStyle: { borderRadius: 6, borderColor: "#fff", borderWidth: 2 },
+          label: { show: false },
+          data: items.map((d) => ({
+            name: d.name,
+            value: Number((d.value_cents / 100).toFixed(2)),
+          })),
+        },
+      ],
+    });
+    pieChart.resize();
+  }
+
+  function renderSankeyChart(sankey) {
+    ensureCharts();
+    const chartDom = document.getElementById("chart-sankey");
+    const emptyDom = document.getElementById("chart-sankey-empty");
+
+    const nodes = sankey.nodes || [];
+    const links = sankey.links || [];
+
+    if (nodes.length === 0 || links.length === 0) {
+      chartDom.classList.add("hidden");
+      emptyDom.classList.remove("hidden");
+      if (sankeyChart) sankeyChart.clear();
+      return;
+    }
+
+    chartDom.classList.remove("hidden");
+    emptyDom.classList.add("hidden");
+    if (!sankeyChart) return;
+
+    const displayMap = {};
+    nodes.forEach((n) => {
+      displayMap[n.name] = n.display_name || n.name;
+    });
+
+    sankeyChart.setOption({
+      tooltip: {
+        trigger: "item",
+        triggerOn: "mousemove",
+        formatter: (params) => {
+          if (params.dataType === "edge") {
+            const src = displayMap[params.data.source] || params.data.source;
+            const tgt = displayMap[params.data.target] || params.data.target;
+            return `${src} → ${tgt}: ${eurFmt.format(params.data.value)}`;
+          }
+          const label = displayMap[params.name] || params.name;
+          return `${label}: ${eurFmt.format(params.value)}`;
+        },
+      },
+      series: [
+        {
+          type: "sankey",
+          emphasis: { focus: "adjacency" },
+          nodeAlign: "justify",
+          layoutIterations: 32,
+          data: nodes.map((n) => ({ name: n.name })),
+          links: links.map((l) => ({
+            source: l.source,
+            target: l.target,
+            value: Number((l.value_cents / 100).toFixed(2)),
+          })),
+          label: {
+            formatter: (params) => displayMap[params.name] || params.name,
+            fontSize: 12,
+          },
+          lineStyle: {
+            color: "gradient",
+            curveness: 0.5,
+          },
+        },
+      ],
+    });
+    sankeyChart.resize();
+  }
+
+  document.getElementById("btn-apply-analytics").addEventListener("click", loadAnalytics);
+  document.getElementById("btn-reset-analytics").addEventListener("click", () => {
+    document.getElementById("filter-from").value = "";
+    document.getElementById("filter-to").value = "";
+    loadAnalytics();
+  });
+
+  // --- Tab 2: CSV Import & Uncategorized Cleanup ---
+  const dropZone = document.getElementById("drop-zone");
+  const fileInput = document.getElementById("csv-file");
+  const fileNameEl = document.getElementById("selected-file-name");
+
+  function updateSelectedFileLabel() {
+    const file = fileInput.files && fileInput.files[0];
+    fileNameEl.textContent = file ? `${file.name} (${Math.round(file.size / 1024)} KB)` : "Keine Datei ausgewählt";
+  }
+
+  fileInput.addEventListener("change", updateSelectedFileLabel);
+  dropZone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropZone.classList.add("dragover");
+  });
+  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+  dropZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropZone.classList.remove("dragover");
+    if (e.dataTransfer && e.dataTransfer.files.length > 0) {
+      fileInput.files = e.dataTransfer.files;
+      updateSelectedFileLabel();
+    }
+  });
+
+  document.getElementById("import-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) {
+      showToast("Bitte zuerst eine CSV-Datei auswählen.", true);
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("account_name", document.getElementById("account-name").value.trim() || "Girokonto");
+    formData.append("profile_name", document.getElementById("profile-name").value || "default_de");
+
+    const resultBox = document.getElementById("import-result");
+    resultBox.classList.add("hidden");
+    resultBox.classList.remove("error");
+
+    try {
+      const res = await apiJson("/api/import", { method: "POST", body: formData });
+      const rulesApplied = (res.rules_applied && res.rules_applied.categorized) || 0;
+      let msg = `Import abgeschlossen: ${res.inserted} neu, ${res.skipped} Duplikate übersprungen`;
+      if (res.ignored) msg += `, ${res.ignored} vorgemerkt ignoriert`;
+      msg += `, ${rulesApplied} direkt per Regel kategorisiert.`;
+      if (res.errors && res.errors.length > 0) {
+        msg += ` (${res.errors.length} Zeilen mit Fehlern)`;
+      }
+      resultBox.textContent = msg;
+      resultBox.classList.remove("hidden");
+
+      await Promise.all([loadUncategorized(), loadCategories(), loadAnalytics()]);
+      showToast("CSV erfolgreich importiert.");
+    } catch (err) {
+      resultBox.textContent = `Import fehlgeschlagen: ${err.message}`;
+      resultBox.classList.add("error");
+      resultBox.classList.remove("hidden");
+    }
+  });
+
+  function createTxTypeSelect(selectedType) {
+    const sel = document.createElement("select");
+    [
+      ["expense", "Ausgabe (expense)"],
+      ["income", "Einnahme (income)"],
+      ["transfer", "Umbuchung (transfer)"],
+    ].forEach(([val, label]) => {
+      const opt = el("option", null, label);
+      opt.value = val;
+      if (val === selectedType) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    return sel;
+  }
+
+  async function loadUncategorized() {
+    try {
+      const data = await apiJson("/api/transactions?status=uncategorized");
+      const txs = data.transactions || [];
+      updateUncatBadge(txs.length);
+
+      const tbody = document.getElementById("uncategorized-tbody");
+      const emptyEl = document.getElementById("uncategorized-empty");
+      tbody.replaceChildren();
+
+      if (txs.length === 0) {
+        emptyEl.classList.remove("hidden");
+        return;
+      }
+      emptyEl.classList.add("hidden");
+
+      txs.forEach((tx) => {
+        const tr = document.createElement("tr");
+        tr.appendChild(el("td", null, tx.booking_date));
+        tr.appendChild(el("td", null, tx.account_name));
+
+        const cpTd = document.createElement("td");
+        cpTd.appendChild(el("div", null, tx.counterparty || "—"));
+        if (tx.iban) {
+          cpTd.appendChild(el("div", "sub-cell", tx.iban));
+        }
+        tr.appendChild(cpTd);
+
+        tr.appendChild(el("td", null, tx.purpose || "—"));
+
+        const amtTd = el(
+          "td",
+          `num ${tx.amount_cents >= 0 ? "text-income" : "text-expense"}`,
+          formatCents(tx.amount_cents)
+        );
+        tr.appendChild(amtTd);
+
+        const catTd = document.createElement("td");
+        const catInput = document.createElement("input");
+        catInput.type = "text";
+        catInput.setAttribute("list", "categories-datalist");
+        catInput.placeholder = "Kategorie…";
+        catInput.value = tx.category || "";
+        catTd.appendChild(catInput);
+        tr.appendChild(catTd);
+
+        const typeTd = document.createElement("td");
+        const typeSel = createTxTypeSelect(tx.tx_type);
+        typeTd.appendChild(typeSel);
+        tr.appendChild(typeTd);
+
+        const actionTd = el("td", "action-cell");
+        const saveBtn = el("button", "btn btn-secondary btn-sm", "Nur hier speichern");
+        saveBtn.type = "button";
+        saveBtn.addEventListener("click", async () => {
+          const category = catInput.value.trim();
+          const txType = typeSel.value;
+          if (!category && txType !== "transfer") {
+            showToast("Bitte eine Kategorie eingeben.", true);
+            catInput.focus();
+            return;
+          }
+          try {
+            await apiJson(`/api/transactions/${tx.id}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                category: category || "Umbuchung",
+                tx_type: txType,
+              }),
+            });
+            showToast("Buchung manuell gespeichert.");
+            await Promise.all([loadUncategorized(), loadCategories(), loadAnalytics()]);
+          } catch (err) {
+            showToast(`Fehler: ${err.message}`, true);
+          }
+        });
+
+        const ruleBtn = el("button", "btn btn-primary btn-sm", "Als Regel merken");
+        ruleBtn.type = "button";
+        ruleBtn.addEventListener("click", () => {
+          openRuleModalFromTx(tx, catInput.value.trim(), typeSel.value);
+        });
+
+        actionTd.appendChild(saveBtn);
+        actionTd.appendChild(ruleBtn);
+        tr.appendChild(actionTd);
+
+        tbody.appendChild(tr);
+      });
+    } catch (err) {
+      showToast(`Fehler beim Laden: ${err.message}`, true);
+    }
+  }
+
+  document.getElementById("btn-refresh-uncategorized").addEventListener("click", loadUncategorized);
+
+  // --- Rule Modal & Preview ---
+  const modal = document.getElementById("rule-modal");
+  const modalForm = document.getElementById("rule-modal-form");
+
+  function openRuleModalFromTx(tx, category, txType) {
+    document.getElementById("rule-modal-title").textContent = "Als Regel merken";
+    if (tx.iban) {
+      document.getElementById("rule-field").value = "iban";
+      document.getElementById("rule-type").value = "exact";
+      document.getElementById("rule-pattern").value = tx.iban;
+      document.getElementById("rule-priority").value = "20";
+    } else if (tx.counterparty) {
+      document.getElementById("rule-field").value = "counterparty";
+      document.getElementById("rule-type").value = "contains";
+      document.getElementById("rule-pattern").value = tx.counterparty;
+      document.getElementById("rule-priority").value = "50";
+    } else {
+      document.getElementById("rule-field").value = "purpose";
+      document.getElementById("rule-type").value = "contains";
+      document.getElementById("rule-pattern").value = tx.purpose || "";
+      document.getElementById("rule-priority").value = "60";
+    }
+    document.getElementById("rule-name").value = tx.counterparty || category || "";
+    document.getElementById("rule-category").value = category || (txType === "transfer" ? "Umbuchung" : "");
+    document.getElementById("rule-tx-type").value = txType || "expense";
+    document.getElementById("rule-overwrite-manual").checked = false;
+
+    modal.classList.remove("hidden");
+    runRulePreview();
+  }
+
+  function openEmptyRuleModal() {
+    document.getElementById("rule-modal-title").textContent = "Neue Regel anlegen";
+    document.getElementById("rule-name").value = "";
+    document.getElementById("rule-priority").value = "50";
+    document.getElementById("rule-field").value = "counterparty";
+    document.getElementById("rule-type").value = "contains";
+    document.getElementById("rule-pattern").value = "";
+    document.getElementById("rule-category").value = "";
+    document.getElementById("rule-tx-type").value = "expense";
+    document.getElementById("rule-overwrite-manual").checked = false;
+    document.getElementById("rule-preview-summary").textContent = "Pattern eingeben und Vorschau prüfen.";
+    document.getElementById("rule-preview-list").replaceChildren();
+    document.getElementById("overwrite-manual-wrap").classList.add("hidden");
+
+    modal.classList.remove("hidden");
+  }
+
+  function closeRuleModal() {
+    modal.classList.add("hidden");
+  }
+
+  document.getElementById("btn-close-modal").addEventListener("click", closeRuleModal);
+  document.getElementById("btn-cancel-modal").addEventListener("click", closeRuleModal);
+  modal.querySelector(".modal-backdrop").addEventListener("click", closeRuleModal);
+
+  async function runRulePreview() {
+    const pattern = document.getElementById("rule-pattern").value.trim();
+    const summaryEl = document.getElementById("rule-preview-summary");
+    const listEl = document.getElementById("rule-preview-list");
+    const overwriteWrap = document.getElementById("overwrite-manual-wrap");
+    listEl.replaceChildren();
+
+    if (!pattern) {
+      summaryEl.textContent = "Bitte ein Pattern eingeben.";
+      overwriteWrap.classList.add("hidden");
+      return;
+    }
+
+    try {
+      const res = await apiJson("/api/rules/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          match_field: document.getElementById("rule-field").value,
+          match_type: document.getElementById("rule-type").value,
+          pattern,
+          target_category: document.getElementById("rule-category").value.trim() || "Vorschau",
+          target_tx_type: document.getElementById("rule-tx-type").value,
+        }),
+      });
+
+      summaryEl.textContent =
+        `Trifft auf ${res.total_matches} bestehende Buchung(en) zu ` +
+        `(${res.non_manual_matches} nicht-manuell, ${res.manual_conflicts} manuelle Konflikte).`;
+
+      overwriteWrap.classList.toggle("hidden", res.manual_conflicts === 0);
+
+      (res.sample_transactions || []).slice(0, 8).forEach((tx) => {
+        const li = document.createElement("li");
+        const manualTag = tx.category_source === "manual" ? " [MANUELL]" : "";
+        li.textContent = `${tx.booking_date} · ${tx.counterparty || "—"} · ${formatCents(tx.amount_cents)}${manualTag}`;
+        listEl.appendChild(li);
+      });
+    } catch (err) {
+      summaryEl.textContent = `Vorschau-Fehler: ${err.message}`;
+      overwriteWrap.classList.add("hidden");
+    }
+  }
+
+  document.getElementById("btn-run-preview").addEventListener("click", runRulePreview);
+  ["rule-field", "rule-type"].forEach((id) => {
+    document.getElementById(id).addEventListener("change", runRulePreview);
+  });
+
+  modalForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const payload = {
+      name: document.getElementById("rule-name").value.trim() || null,
+      priority: Number(document.getElementById("rule-priority").value) || 50,
+      match_field: document.getElementById("rule-field").value,
+      match_type: document.getElementById("rule-type").value,
+      pattern: document.getElementById("rule-pattern").value.trim(),
+      target_category: document.getElementById("rule-category").value.trim(),
+      target_tx_type: document.getElementById("rule-tx-type").value,
+      active: 1,
+      apply_immediately: true,
+      overwrite_manual: document.getElementById("rule-overwrite-manual").checked,
+    };
+
+    try {
+      const res = await apiJson("/api/rules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      closeRuleModal();
+      const catCount = (res.apply_stats && res.apply_stats.categorized) || 0;
+      showToast(`Regel gespeichert (${catCount} Buchungen aktualisiert).`);
+      await Promise.all([
+        loadUncategorized(),
+        loadRules(),
+        loadAllTransactions(),
+        loadCategories(),
+        loadAnalytics(),
+      ]);
+    } catch (err) {
+      showToast(`Regel konnte nicht gespeichert werden: ${err.message}`, true);
+    }
+  });
+
+  // --- Tab 3: Rules & All Transactions ---
+  document.getElementById("btn-new-rule").addEventListener("click", openEmptyRuleModal);
+
+  document.getElementById("btn-apply-all-rules").addEventListener("click", async () => {
+    try {
+      const res = await apiJson("/api/rules/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ only_uncategorized: false, overwrite_manual: false }),
+      });
+      showToast(
+        `Regeln angewendet: ${res.categorized} kategorisiert, ${res.reset_to_uncategorized} zurückgesetzt.`
+      );
+      await Promise.all([loadUncategorized(), loadAllTransactions(), loadAnalytics()]);
+    } catch (err) {
+      showToast(`Fehler: ${err.message}`, true);
+    }
+  });
+
+  async function loadRules() {
+    try {
+      const data = await apiJson("/api/rules");
+      const rules = data.rules || [];
+      const tbody = document.getElementById("rules-tbody");
+      const emptyEl = document.getElementById("rules-empty");
+      tbody.replaceChildren();
+
+      if (rules.length === 0) {
+        emptyEl.classList.remove("hidden");
+        return;
+      }
+      emptyEl.classList.add("hidden");
+
+      rules.forEach((rule) => {
+        const tr = document.createElement("tr");
+        tr.appendChild(el("td", null, rule.priority));
+        tr.appendChild(el("td", null, rule.name || "—"));
+        tr.appendChild(el("td", null, rule.match_field));
+        tr.appendChild(el("td", null, rule.match_type));
+        tr.appendChild(el("td", null, rule.pattern));
+        tr.appendChild(el("td", null, rule.target_category));
+        tr.appendChild(el("td", null, rule.target_tx_type));
+
+        const activeTd = document.createElement("td");
+        const activeCb = document.createElement("input");
+        activeCb.type = "checkbox";
+        activeCb.checked = rule.active === 1;
+        activeCb.addEventListener("change", async () => {
+          try {
+            await apiJson(`/api/rules/${rule.id}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ active: activeCb.checked ? 1 : 0 }),
+            });
+            showToast(activeCb.checked ? "Regel aktiviert." : "Regel deaktiviert.");
+          } catch (err) {
+            activeCb.checked = !activeCb.checked;
+            showToast(`Fehler: ${err.message}`, true);
+          }
+        });
+        activeTd.appendChild(activeCb);
+        tr.appendChild(activeTd);
+
+        const delTd = document.createElement("td");
+        const delBtn = el("button", "btn btn-danger btn-sm", "Löschen");
+        delBtn.type = "button";
+        delBtn.addEventListener("click", async () => {
+          try {
+            await apiJson(`/api/rules/${rule.id}`, { method: "DELETE" });
+            showToast("Regel gelöscht.");
+            loadRules();
+          } catch (err) {
+            showToast(`Löschen fehlgeschlagen: ${err.message}`, true);
+          }
+        });
+        delTd.appendChild(delBtn);
+        tr.appendChild(delTd);
+
+        tbody.appendChild(tr);
+      });
+    } catch (err) {
+      showToast(`Regeln konnten nicht geladen werden: ${err.message}`, true);
+    }
+  }
+
+  async function loadAllTransactions() {
+    const params = new URLSearchParams();
+    const search = document.getElementById("tx-search").value.trim();
+    const month = document.getElementById("tx-month").value;
+    const txType = document.getElementById("tx-type-filter").value;
+    const status = document.getElementById("tx-status-filter").value;
+
+    if (search) params.set("search", search);
+    if (month) params.set("month", month);
+    if (txType) params.set("tx_type", txType);
+    if (status) params.set("status", status);
+
+    try {
+      const qs = params.toString();
+      const data = await apiJson(`/api/transactions${qs ? `?${qs}` : ""}`);
+      const txs = data.transactions || [];
+      document.getElementById("all-tx-count").textContent = `${txs.length} Buchung(en)`;
+
+      const tbody = document.getElementById("all-tx-tbody");
+      const emptyEl = document.getElementById("all-tx-empty");
+      tbody.replaceChildren();
+
+      if (txs.length === 0) {
+        emptyEl.classList.remove("hidden");
+        return;
+      }
+      emptyEl.classList.add("hidden");
+
+      txs.forEach((tx) => {
+        const tr = document.createElement("tr");
+        tr.appendChild(el("td", null, tx.booking_date));
+        tr.appendChild(el("td", null, tx.account_name));
+
+        const cpTd = document.createElement("td");
+        cpTd.appendChild(el("div", null, tx.counterparty || "—"));
+        if (tx.iban) cpTd.appendChild(el("div", "sub-cell", tx.iban));
+        tr.appendChild(cpTd);
+
+        tr.appendChild(el("td", null, tx.purpose || "—"));
+        tr.appendChild(
+          el("td", `num ${tx.amount_cents >= 0 ? "text-income" : "text-expense"}`, formatCents(tx.amount_cents))
+        );
+        tr.appendChild(el("td", null, tx.category || "Unkategorisiert"));
+        tr.appendChild(el("td", null, tx.tx_type));
+
+        const srcTd = document.createElement("td");
+        const pillClass = `pill pill-${tx.category_source}`;
+        srcTd.appendChild(el("span", pillClass, tx.category_source));
+        tr.appendChild(srcTd);
+
+        tbody.appendChild(tr);
+      });
+    } catch (err) {
+      showToast(`Buchungen konnten nicht geladen werden: ${err.message}`, true);
+    }
+  }
+
+  let searchTimer = null;
+  document.getElementById("tx-search").addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(loadAllTransactions, 200);
+  });
+  ["tx-month", "tx-type-filter", "tx-status-filter"].forEach((id) => {
+    document.getElementById(id).addEventListener("change", loadAllTransactions);
+  });
+  document.getElementById("btn-tx-filter-reset").addEventListener("click", () => {
+    document.getElementById("tx-search").value = "";
+    document.getElementById("tx-month").value = "";
+    document.getElementById("tx-type-filter").value = "";
+    document.getElementById("tx-status-filter").value = "";
+    loadAllTransactions();
+  });
+
+  // --- Initial Boot ---
+  async function init() {
+    await Promise.all([loadCategories(), loadProfiles()]);
+    await loadAnalytics();
+  }
+
+  init();
+})();

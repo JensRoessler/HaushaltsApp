@@ -1,1 +1,296 @@
-<!-- Placeholder – wird in BLI 4 implementiert. -->
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Haushaltsbuch · Local-First</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-title">Haushaltsbuch</span>
+        <span class="brand-badge">Lokal · Offline</span>
+      </div>
+      <nav class="tabs" role="tablist" aria-label="Hauptnavigation">
+        <button class="tab-btn active" data-tab="dashboard" role="tab" aria-selected="true">Dashboard</button>
+        <button class="tab-btn" data-tab="import" role="tab" aria-selected="false">
+          Import &amp; Aufräumen
+          <span id="uncategorized-badge" class="badge hidden">0</span>
+        </button>
+        <button class="tab-btn" data-tab="rules" role="tab" aria-selected="false">Regeln &amp; Buchungen</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Tab 1: Dashboard -->
+    <section id="tab-dashboard" class="tab-panel active">
+      <div class="card filter-bar">
+        <div class="filter-group">
+          <label for="filter-from">Von</label>
+          <input type="date" id="filter-from">
+        </div>
+        <div class="filter-group">
+          <label for="filter-to">Bis</label>
+          <input type="date" id="filter-to">
+        </div>
+        <div class="filter-actions">
+          <button id="btn-apply-analytics" class="btn btn-primary">Aktualisieren</button>
+          <button id="btn-reset-analytics" class="btn btn-secondary">Alle Zeiträume</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="card kpi-card">
+          <div class="kpi-label">Einnahmen</div>
+          <div id="kpi-income" class="kpi-value text-income">0,00 €</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Ausgaben</div>
+          <div id="kpi-expense" class="kpi-value text-expense">0,00 €</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Saldo</div>
+          <div id="kpi-balance" class="kpi-value">0,00 €</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Unkategorisiert</div>
+          <div id="kpi-uncategorized" class="kpi-value">0</div>
+        </div>
+      </div>
+
+      <div class="charts-grid">
+        <div class="card chart-card">
+          <div class="card-header">
+            <h2>Ausgaben nach Kategorie</h2>
+            <span class="hint">Ohne interne Umbuchungen</span>
+          </div>
+          <div id="chart-pie" class="chart-box"></div>
+          <div id="chart-pie-empty" class="empty-state hidden">Keine Ausgaben im gewählten Zeitraum.</div>
+        </div>
+
+        <div class="card chart-card">
+          <div class="card-header">
+            <h2>Cashflow (Sankey)</h2>
+            <span class="hint">Einnahmen → Budget → Ausgaben</span>
+          </div>
+          <div id="chart-sankey" class="chart-box"></div>
+          <div id="chart-sankey-empty" class="empty-state hidden">Keine Cashflow-Daten im gewählten Zeitraum.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 2: Import & Aufräumen -->
+    <section id="tab-import" class="tab-panel">
+      <div class="card">
+        <h2>CSV-Kontoauszug importieren</h2>
+        <form id="import-form" class="import-form">
+          <div id="drop-zone" class="drop-zone">
+            <input type="file" id="csv-file" accept=".csv,text/csv" required>
+            <p class="drop-title">CSV-Datei hierher ziehen oder auswählen</p>
+            <p id="selected-file-name" class="drop-sub">Keine Datei ausgewählt</p>
+          </div>
+          <div class="form-row">
+            <div class="form-field">
+              <label for="account-name">Konto</label>
+              <input type="text" id="account-name" value="Girokonto" list="accounts-datalist" required>
+              <datalist id="accounts-datalist">
+                <option value="Girokonto"></option>
+                <option value="Kreditkarte"></option>
+                <option value="Tagesgeld"></option>
+              </datalist>
+            </div>
+            <div class="form-field">
+              <label for="profile-name">Bank-Profil</label>
+              <select id="profile-name"></select>
+            </div>
+            <div class="form-field form-submit">
+              <button type="submit" class="btn btn-primary">Importieren</button>
+            </div>
+          </div>
+        </form>
+        <div id="import-result" class="alert hidden"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Unkategorisierte Buchungen</h2>
+          <button id="btn-refresh-uncategorized" class="btn btn-secondary btn-sm">Aktualisieren</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Datum</th>
+                <th>Konto</th>
+                <th>Empfänger / IBAN</th>
+                <th>Verwendungszweck</th>
+                <th class="num">Betrag</th>
+                <th>Kategorie</th>
+                <th>Typ</th>
+                <th>Aktion</th>
+              </tr>
+            </thead>
+            <tbody id="uncategorized-tbody"></tbody>
+          </table>
+          <div id="uncategorized-empty" class="empty-state hidden">Alle Buchungen sind kategorisiert.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 3: Regeln & Buchungen -->
+    <section id="tab-rules" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2>Regeln</h2>
+          <div class="header-actions">
+            <button id="btn-new-rule" class="btn btn-secondary btn-sm">+ Neue Regel</button>
+            <button id="btn-apply-all-rules" class="btn btn-primary btn-sm">Alle Regeln neu anwenden</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Prio</th>
+                <th>Name</th>
+                <th>Feld</th>
+                <th>Match</th>
+                <th>Pattern</th>
+                <th>Ziel-Kategorie</th>
+                <th>Typ</th>
+                <th>Aktiv</th>
+                <th>Aktion</th>
+              </tr>
+            </thead>
+            <tbody id="rules-tbody"></tbody>
+          </table>
+          <div id="rules-empty" class="empty-state hidden">Noch keine Regeln angelegt.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Alle Buchungen</h2>
+          <span id="all-tx-count" class="hint">0 Buchungen</span>
+        </div>
+        <div class="filter-bar compact">
+          <input type="text" id="tx-search" placeholder="Suche (Empfänger, Zweck, IBAN, Kategorie)...">
+          <input type="month" id="tx-month" title="Monat filtern">
+          <select id="tx-type-filter">
+            <option value="">Alle Typen</option>
+            <option value="expense">Ausgabe (expense)</option>
+            <option value="income">Einnahme (income)</option>
+            <option value="transfer">Umbuchung (transfer)</option>
+          </select>
+          <select id="tx-status-filter">
+            <option value="">Alle Status</option>
+            <option value="uncategorized">Nur unkategorisiert</option>
+          </select>
+          <button id="btn-tx-filter-reset" class="btn btn-secondary btn-sm">Zurücksetzen</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Datum</th>
+                <th>Konto</th>
+                <th>Empfänger</th>
+                <th>Verwendungszweck</th>
+                <th class="num">Betrag</th>
+                <th>Kategorie</th>
+                <th>Typ</th>
+                <th>Quelle</th>
+              </tr>
+            </thead>
+            <tbody id="all-tx-tbody"></tbody>
+          </table>
+          <div id="all-tx-empty" class="empty-state hidden">Keine Buchungen gefunden.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal: Als Regel merken / Neue Regel -->
+  <div id="rule-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rule-modal-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content card">
+      <div class="card-header">
+        <h2 id="rule-modal-title">Als Regel merken</h2>
+        <button id="btn-close-modal" class="btn-icon" aria-label="Schließen">&times;</button>
+      </div>
+      <form id="rule-modal-form">
+        <div class="modal-grid">
+          <div class="form-field">
+            <label for="rule-name">Regelname</label>
+            <input type="text" id="rule-name" placeholder="z. B. Supermarkt REWE">
+          </div>
+          <div class="form-field">
+            <label for="rule-priority">Priorität (niedriger = höher)</label>
+            <input type="number" id="rule-priority" value="50" min="0" required>
+          </div>
+          <div class="form-field">
+            <label for="rule-field">Match-Feld</label>
+            <select id="rule-field">
+              <option value="iban">iban</option>
+              <option value="mandate_ref">mandate_ref</option>
+              <option value="counterparty">counterparty</option>
+              <option value="purpose">purpose</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="rule-type">Match-Typ</label>
+            <select id="rule-type">
+              <option value="contains">contains</option>
+              <option value="exact">exact</option>
+              <option value="regex">regex</option>
+            </select>
+          </div>
+          <div class="form-field full-span">
+            <label for="rule-pattern">Pattern</label>
+            <input type="text" id="rule-pattern" required>
+          </div>
+          <div class="form-field">
+            <label for="rule-category">Ziel-Kategorie</label>
+            <input type="text" id="rule-category" list="categories-datalist" required>
+          </div>
+          <div class="form-field">
+            <label for="rule-tx-type">Ziel-Typ</label>
+            <select id="rule-tx-type">
+              <option value="expense">expense</option>
+              <option value="income">income</option>
+              <option value="transfer">transfer</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="rule-preview-box" class="preview-box">
+          <div class="preview-header">
+            <strong>Regel-Vorschau (Conflict Check)</strong>
+            <button type="button" id="btn-run-preview" class="btn btn-secondary btn-sm">Vorschau prüfen</button>
+          </div>
+          <div id="rule-preview-summary" class="preview-summary">Wird geladen…</div>
+          <label id="overwrite-manual-wrap" class="checkbox-row hidden">
+            <input type="checkbox" id="rule-overwrite-manual">
+            <span>Manuell kategorisierte Buchungen ebenfalls überschreiben</span>
+          </label>
+          <ul id="rule-preview-list" class="preview-list"></ul>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="btn-cancel-modal" class="btn btn-secondary">Abbrechen</button>
+          <button type="submit" class="btn btn-primary">Regel speichern &amp; anwenden</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <datalist id="categories-datalist"></datalist>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/static/vendor/echarts.min.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
