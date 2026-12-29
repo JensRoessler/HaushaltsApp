@@ -395,7 +395,11 @@
         const catTd = document.createElement("td");
         const catInput = document.createElement("input");
         catInput.type = "text";
+        catInput.name = `tx-category-${tx.id}`;
         catInput.setAttribute("list", "categories-datalist");
+        catInput.setAttribute("autocomplete", "off");
+        catInput.setAttribute("autocorrect", "off");
+        catInput.setAttribute("spellcheck", "false");
         catInput.placeholder = "Kategorie…";
         catInput.value = tx.category || "";
         catTd.appendChild(catInput);

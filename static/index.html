@@ -222,11 +222,11 @@
         <h2 id="rule-modal-title">Als Regel merken</h2>
         <button id="btn-close-modal" class="btn-icon" aria-label="Schließen">&times;</button>
       </div>
-      <form id="rule-modal-form">
+      <form id="rule-modal-form" autocomplete="off">
         <div class="modal-grid">
           <div class="form-field">
             <label for="rule-name">Regelname</label>
-            <input type="text" id="rule-name" placeholder="z. B. Supermarkt REWE">
+            <input type="text" id="rule-name" autocomplete="off" placeholder="z. B. Supermarkt REWE">
           </div>
           <div class="form-field">
             <label for="rule-priority">Priorität (niedriger = höher)</label>
@@ -251,11 +251,11 @@
           </div>
           <div class="form-field full-span">
             <label for="rule-pattern">Pattern</label>
-            <input type="text" id="rule-pattern" required>
+            <input type="text" id="rule-pattern" autocomplete="off" spellcheck="false" required>
           </div>
           <div class="form-field">
             <label for="rule-category">Ziel-Kategorie</label>
-            <input type="text" id="rule-category" list="categories-datalist" required>
+            <input type="text" id="rule-category" list="categories-datalist" autocomplete="off" autocorrect="off" spellcheck="false" required>
           </div>
           <div class="form-field">
             <label for="rule-tx-type">Ziel-Typ</label>
