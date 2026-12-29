@@ -796,32 +796,115 @@
         tr.appendChild(
           el("td", `num ${tx.amount_cents >= 0 ? "text-income" : "text-expense"}`, formatCents(tx.amount_cents))
         );
-        tr.appendChild(el("td", null, tx.category || "Unkategorisiert"));
-        tr.appendChild(el("td", null, tx.tx_type));
+        const catTd = el("td", null, tx.category || "Unkategorisiert");
+        tr.appendChild(catTd);
+
+        const typeTd = el("td", null, tx.tx_type);
+        tr.appendChild(typeTd);
 
         const srcTd = document.createElement("td");
         const pillClass = `pill pill-${tx.category_source}`;
         srcTd.appendChild(el("span", pillClass, tx.category_source));
         tr.appendChild(srcTd);
 
-        const delTd = document.createElement("td");
-        const delBtn = el("button", "btn btn-danger btn-sm", "Löschen");
-        delBtn.type = "button";
-        delBtn.addEventListener("click", async () => {
-          const label = tx.counterparty || tx.purpose || tx.booking_date;
-          if (!window.confirm(`Buchung „${label}“ (${formatCents(tx.amount_cents)}) wirklich löschen?`)) {
-            return;
-          }
-          try {
-            await apiJson(`/api/transactions/${tx.id}`, { method: "DELETE" });
-            showToast("Buchung gelöscht.");
-            await Promise.all([loadAllTransactions(), loadUncategorized(), loadAnalytics()]);
-          } catch (err) {
-            showToast(`Löschen fehlgeschlagen: ${err.message}`, true);
-          }
-        });
-        delTd.appendChild(delBtn);
-        tr.appendChild(delTd);
+        const actionTd = el("td", "action-cell");
+
+        function renderReadActions() {
+          catTd.textContent = tx.category || "Unkategorisiert";
+          typeTd.textContent = tx.tx_type;
+          actionTd.replaceChildren();
+
+          const editBtn = el("button", "btn btn-secondary btn-sm", "Bearbeiten");
+          editBtn.type = "button";
+          editBtn.addEventListener("click", enterEditMode);
+
+          const delBtn = el("button", "btn btn-danger btn-sm", "Löschen");
+          delBtn.type = "button";
+          delBtn.addEventListener("click", async () => {
+            const label = tx.counterparty || tx.purpose || tx.booking_date;
+            if (!window.confirm(`Buchung „${label}“ (${formatCents(tx.amount_cents)}) wirklich löschen?`)) {
+              return;
+            }
+            try {
+              await apiJson(`/api/transactions/${tx.id}`, { method: "DELETE" });
+              showToast("Buchung gelöscht.");
+              await Promise.all([loadAllTransactions(), loadUncategorized(), loadAnalytics()]);
+            } catch (err) {
+              showToast(`Löschen fehlgeschlagen: ${err.message}`, true);
+            }
+          });
+
+          actionTd.appendChild(editBtn);
+          actionTd.appendChild(delBtn);
+        }
+
+        function enterEditMode() {
+          const catInput = document.createElement("input");
+          catInput.type = "text";
+          catInput.name = `edit-tx-category-${tx.id}`;
+          catInput.setAttribute("list", "categories-datalist");
+          catInput.setAttribute("autocomplete", "off");
+          catInput.setAttribute("autocorrect", "off");
+          catInput.setAttribute("spellcheck", "false");
+          catInput.placeholder = "Kategorie…";
+          catInput.value = tx.category || "";
+
+          const typeSel = createTxTypeSelect(tx.tx_type);
+          catInput.addEventListener("input", () => {
+            if (catInput.value.trim().toLowerCase() === "umbuchung") {
+              typeSel.value = "transfer";
+            }
+          });
+          typeSel.addEventListener("change", () => {
+            if (typeSel.value === "transfer" && !catInput.value.trim()) {
+              catInput.value = "Umbuchung";
+            }
+          });
+
+          catTd.replaceChildren(catInput);
+          typeTd.replaceChildren(typeSel);
+
+          const saveBtn = el("button", "btn btn-primary btn-sm", "Speichern");
+          saveBtn.type = "button";
+          saveBtn.addEventListener("click", async () => {
+            const category = catInput.value.trim();
+            const txType = typeSel.value;
+            if (!category && txType !== "transfer") {
+              showToast("Bitte eine Kategorie eingeben.", true);
+              catInput.focus();
+              return;
+            }
+            try {
+              await apiJson(`/api/transactions/${tx.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  category: category || "Umbuchung",
+                  tx_type: txType,
+                }),
+              });
+              showToast("Buchung aktualisiert.");
+              await Promise.all([
+                loadAllTransactions(),
+                loadUncategorized(),
+                loadCategories(),
+                loadAnalytics(),
+              ]);
+            } catch (err) {
+              showToast(`Speichern fehlgeschlagen: ${err.message}`, true);
+            }
+          });
+
+          const cancelBtn = el("button", "btn btn-secondary btn-sm", "Abbrechen");
+          cancelBtn.type = "button";
+          cancelBtn.addEventListener("click", renderReadActions);
+
+          actionTd.replaceChildren(saveBtn, cancelBtn);
+          catInput.focus();
+        }
+
+        renderReadActions();
+        tr.appendChild(actionTd);
 
         tbody.appendChild(tr);
       });
