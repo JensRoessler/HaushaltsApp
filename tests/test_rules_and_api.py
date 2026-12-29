@@ -160,6 +160,13 @@ class TestRulesAndAPI(unittest.TestCase):
         self.assertEqual(dele.status_code, 200)
         self.assertTrue(dele.json()["deleted"])
 
+        # 6. Einzelne Buchung löschen
+        del_tx = self.client.delete(f"/api/transactions/{first_bakery_id}")
+        self.assertEqual(del_tx.status_code, 200)
+        self.assertTrue(del_tx.json()["deleted"])
+        del_tx_again = self.client.delete(f"/api/transactions/{first_bakery_id}")
+        self.assertEqual(del_tx_again.status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

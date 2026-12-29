@@ -728,6 +728,25 @@
         srcTd.appendChild(el("span", pillClass, tx.category_source));
         tr.appendChild(srcTd);
 
+        const delTd = document.createElement("td");
+        const delBtn = el("button", "btn btn-danger btn-sm", "Löschen");
+        delBtn.type = "button";
+        delBtn.addEventListener("click", async () => {
+          const label = tx.counterparty || tx.purpose || tx.booking_date;
+          if (!window.confirm(`Buchung „${label}“ (${formatCents(tx.amount_cents)}) wirklich löschen?`)) {
+            return;
+          }
+          try {
+            await apiJson(`/api/transactions/${tx.id}`, { method: "DELETE" });
+            showToast("Buchung gelöscht.");
+            await Promise.all([loadAllTransactions(), loadUncategorized(), loadAnalytics()]);
+          } catch (err) {
+            showToast(`Löschen fehlgeschlagen: ${err.message}`, true);
+          }
+        });
+        delTd.appendChild(delBtn);
+        tr.appendChild(delTd);
+
         tbody.appendChild(tr);
       });
     } catch (err) {

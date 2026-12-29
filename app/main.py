@@ -247,6 +247,20 @@ def patch_transaction(tx_id: int, payload: TransactionPatch, request: Request) -
     return {"transaction": dict(updated)}
 
 
+@app.delete("/api/transactions/{tx_id}")
+def delete_transaction(tx_id: int, request: Request) -> Dict[str, Any]:
+    db_path = _get_db_path(request)
+    init_db(db_path)
+
+    with get_connection(db_path) as conn:
+        cursor = conn.execute("DELETE FROM transactions WHERE id = ?", (tx_id,))
+        conn.commit()
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Buchung nicht gefunden")
+
+    return {"deleted": True, "id": tx_id}
+
+
 @app.get("/api/rules")
 def list_rules(request: Request) -> Dict[str, Any]:
     db_path = _get_db_path(request)
