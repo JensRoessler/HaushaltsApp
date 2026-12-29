@@ -39,9 +39,31 @@
     return node;
   }
 
+  // --- Theme (Light / Dark) ---
+  const THEME_STORAGE_KEY = "haushaltsbuch-theme";
+  const themeToggleBtn = document.getElementById("btn-theme-toggle");
+
+  function isDarkTheme() {
+    return document.documentElement.getAttribute("data-theme") === "dark";
+  }
+
+  function applyTheme(theme) {
+    const isDark = theme === "dark";
+    document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+    if (themeToggleBtn) {
+      themeToggleBtn.textContent = isDark ? "☀️ Light" : "🌙 Dark";
+    }
+  }
+
+  const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+  const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  applyTheme(savedTheme || (prefersDark ? "dark" : "light"));
+
   // --- Charts ---
   let pieChart = null;
   let sankeyChart = null;
+  let lastPieItems = [];
+  let lastSankeyData = { nodes: [], links: [] };
 
   function ensureCharts() {
     if (typeof echarts === "undefined") return;
@@ -59,6 +81,16 @@
   }
 
   window.addEventListener("resize", resizeCharts);
+
+  if (themeToggleBtn) {
+    themeToggleBtn.addEventListener("click", () => {
+      const next = isDarkTheme() ? "light" : "dark";
+      localStorage.setItem(THEME_STORAGE_KEY, next);
+      applyTheme(next);
+      renderPieChart(lastPieItems);
+      renderSankeyChart(lastSankeyData);
+    });
+  }
 
   // --- Tab Navigation ---
   const tabButtons = document.querySelectorAll(".tab-btn");
@@ -164,6 +196,7 @@
   }
 
   function renderPieChart(items) {
+    lastPieItems = items || [];
     ensureCharts();
     const chartDom = document.getElementById("chart-pie");
     const emptyDom = document.getElementById("chart-pie-empty");
@@ -179,14 +212,23 @@
     emptyDom.classList.add("hidden");
     if (!pieChart) return;
 
+    const dark = isDarkTheme();
+    const textColor = dark ? "#e2e8f0" : "#1e293b";
+    const borderColor = dark ? "#1e293b" : "#ffffff";
+
     pieChart.setOption({
       tooltip: {
         trigger: "item",
+        backgroundColor: dark ? "#0f172a" : "#ffffff",
+        borderColor: dark ? "#334155" : "#dfe4ea",
+        textStyle: { color: textColor },
         formatter: (p) => `${p.name}: ${eurFmt.format(p.value)} (${p.percent}%)`,
       },
       legend: {
         type: "scroll",
         bottom: 0,
+        textStyle: { color: textColor },
+        pageTextStyle: { color: textColor },
       },
       series: [
         {
@@ -194,7 +236,7 @@
           type: "pie",
           radius: ["42%", "70%"],
           center: ["50%", "45%"],
-          itemStyle: { borderRadius: 6, borderColor: "#fff", borderWidth: 2 },
+          itemStyle: { borderRadius: 6, borderColor, borderWidth: 2 },
           label: { show: false },
           data: items.map((d) => ({
             name: d.name,
@@ -202,17 +244,18 @@
           })),
         },
       ],
-    });
+    }, true);
     pieChart.resize();
   }
 
   function renderSankeyChart(sankey) {
+    lastSankeyData = sankey || { nodes: [], links: [] };
     ensureCharts();
     const chartDom = document.getElementById("chart-sankey");
     const emptyDom = document.getElementById("chart-sankey-empty");
 
-    const nodes = sankey.nodes || [];
-    const links = sankey.links || [];
+    const nodes = lastSankeyData.nodes || [];
+    const links = lastSankeyData.links || [];
 
     if (nodes.length === 0 || links.length === 0) {
       chartDom.classList.add("hidden");
@@ -225,6 +268,9 @@
     emptyDom.classList.add("hidden");
     if (!sankeyChart) return;
 
+    const dark = isDarkTheme();
+    const textColor = dark ? "#e2e8f0" : "#1e293b";
+
     const displayMap = {};
     nodes.forEach((n) => {
       displayMap[n.name] = n.display_name || n.name;
@@ -234,6 +280,9 @@
       tooltip: {
         trigger: "item",
         triggerOn: "mousemove",
+        backgroundColor: dark ? "#0f172a" : "#ffffff",
+        borderColor: dark ? "#334155" : "#dfe4ea",
+        textStyle: { color: textColor },
         formatter: (params) => {
           if (params.dataType === "edge") {
             const src = displayMap[params.data.source] || params.data.source;
@@ -257,6 +306,7 @@
             value: Number((l.value_cents / 100).toFixed(2)),
           })),
           label: {
+            color: textColor,
             formatter: (params) => displayMap[params.name] || params.name,
             fontSize: 12,
           },
@@ -266,7 +316,7 @@
           },
         },
       ],
-    });
+    }, true);
     sankeyChart.resize();
   }
 

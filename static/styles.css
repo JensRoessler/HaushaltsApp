@@ -1,6 +1,8 @@
 :root {
+  color-scheme: light;
   --bg: #f5f7fa;
   --surface: #ffffff;
+  --surface-subtle: #f8fafc;
   --border: #dfe4ea;
   --text: #1e293b;
   --text-muted: #64748b;
@@ -9,8 +11,74 @@
   --income: #16a34a;
   --expense: #dc2626;
   --warning: #d97706;
+  --input-bg: #ffffff;
+  --hover-bg: #f8fafc;
+  --drop-border: #cbd5e1;
+  --drop-drag-bg: #eff6ff;
+  --badge-local-bg: #ecfdf5;
+  --badge-local-text: #15803d;
+  --badge-local-border: #bbf7d0;
+  --alert-info-bg: #eff6ff;
+  --alert-info-border: #bfdbfe;
+  --alert-info-text: #1e40af;
+  --alert-err-bg: #fef2f2;
+  --alert-err-border: #fecaca;
+  --alert-err-text: #991b1b;
+  --danger-border: #fecaca;
+  --danger-hover-bg: #fef2f2;
+  --pill-bg: #f1f5f9;
+  --pill-text: #475569;
+  --pill-manual-bg: #fef3c7;
+  --pill-manual-text: #92400e;
+  --pill-rule-bg: #dcfce7;
+  --pill-rule-text: #166534;
+  --pill-uncat-bg: #fee2e2;
+  --pill-uncat-text: #991b1b;
+  --toast-bg: #1e293b;
+  --toast-text: #ffffff;
   --radius: 10px;
   --shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f172a;
+  --surface: #1e293b;
+  --surface-subtle: #162032;
+  --border: #334155;
+  --text: #f1f5f9;
+  --text-muted: #94a3b8;
+  --primary: #3b82f6;
+  --primary-hover: #2563eb;
+  --income: #4ade80;
+  --expense: #f87171;
+  --warning: #fbbf24;
+  --input-bg: #0f172a;
+  --hover-bg: #263449;
+  --drop-border: #475569;
+  --drop-drag-bg: #1e3a5f;
+  --badge-local-bg: #064e3b;
+  --badge-local-text: #6ee7b7;
+  --badge-local-border: #047857;
+  --alert-info-bg: #172554;
+  --alert-info-border: #1d4ed8;
+  --alert-info-text: #bfdbfe;
+  --alert-err-bg: #450a0a;
+  --alert-err-border: #991b1b;
+  --alert-err-text: #fecaca;
+  --danger-border: #7f1d1d;
+  --danger-hover-bg: #450a0a;
+  --pill-bg: #334155;
+  --pill-text: #cbd5e1;
+  --pill-manual-bg: #451a03;
+  --pill-manual-text: #fcd34d;
+  --pill-rule-bg: #052e16;
+  --pill-rule-text: #86efac;
+  --pill-uncat-bg: #450a0a;
+  --pill-uncat-text: #fca5a5;
+  --toast-bg: #f1f5f9;
+  --toast-text: #0f172a;
+  --shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
 
 * {
@@ -24,6 +92,7 @@ body {
   color: var(--text);
   line-height: 1.45;
   font-size: 14px;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .app-header {
@@ -62,9 +131,9 @@ body {
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #ecfdf5;
-  color: #15803d;
-  border: 1px solid #bbf7d0;
+  background: var(--badge-local-bg);
+  color: var(--badge-local-text);
+  border: 1px solid var(--badge-local-border);
 }
 
 .tabs {
@@ -93,6 +162,10 @@ body {
 .tab-btn.active {
   color: var(--primary);
   border-bottom-color: var(--primary);
+}
+
+.theme-toggle {
+  white-space: nowrap;
 }
 
 .badge {
@@ -185,13 +258,13 @@ select {
   border: 1px solid var(--border);
   border-radius: 6px;
   font-size: 13px;
-  background: #fff;
+  background: var(--input-bg);
   color: var(--text);
 }
 
 input:focus,
 select:focus {
-  outline: 2px solid rgba(37, 99, 235, 0.25);
+  outline: 2px solid rgba(59, 130, 246, 0.3);
   border-color: var(--primary);
 }
 
@@ -219,23 +292,23 @@ select:focus {
 }
 
 .btn-secondary {
-  background: #fff;
+  background: var(--surface);
   border-color: var(--border);
   color: var(--text);
 }
 
 .btn-secondary:hover {
-  background: #f8fafc;
+  background: var(--hover-bg);
 }
 
 .btn-danger {
-  background: #fff;
-  border-color: #fecaca;
+  background: var(--surface);
+  border-color: var(--danger-border);
   color: var(--expense);
 }
 
 .btn-danger:hover {
-  background: #fef2f2;
+  background: var(--danger-hover-bg);
 }
 
 .btn-icon {
@@ -302,11 +375,11 @@ select:focus {
 
 .drop-zone {
   position: relative;
-  border: 2px dashed #cbd5e1;
+  border: 2px dashed var(--drop-border);
   border-radius: var(--radius);
   padding: 24px;
   text-align: center;
-  background: #f8fafc;
+  background: var(--surface-subtle);
   margin-top: 12px;
   margin-bottom: 14px;
   cursor: pointer;
@@ -314,7 +387,7 @@ select:focus {
 
 .drop-zone.dragover {
   border-color: var(--primary);
-  background: #eff6ff;
+  background: var(--drop-drag-bg);
 }
 
 .drop-zone input[type="file"] {
@@ -360,15 +433,15 @@ select:focus {
   padding: 10px 14px;
   border-radius: 6px;
   font-size: 13px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1e40af;
+  background: var(--alert-info-bg);
+  border: 1px solid var(--alert-info-border);
+  color: var(--alert-info-text);
 }
 
 .alert.error {
-  background: #fef2f2;
-  border-color: #fecaca;
-  color: #991b1b;
+  background: var(--alert-err-bg);
+  border-color: var(--alert-err-border);
+  color: var(--alert-err-text);
 }
 
 .table-wrap {
@@ -393,7 +466,7 @@ select:focus {
   font-size: 12px;
   font-weight: 600;
   color: var(--text-muted);
-  background: #f8fafc;
+  background: var(--surface-subtle);
   white-space: nowrap;
 }
 
@@ -420,23 +493,23 @@ select:focus {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--pill-bg);
+  color: var(--pill-text);
 }
 
 .pill-manual {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--pill-manual-bg);
+  color: var(--pill-manual-text);
 }
 
 .pill-rule {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--pill-rule-bg);
+  color: var(--pill-rule-text);
 }
 
 .pill-uncategorized {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--pill-uncat-bg);
+  color: var(--pill-uncat-text);
 }
 
 .modal {
@@ -452,7 +525,7 @@ select:focus {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.45);
+  background: rgba(15, 23, 42, 0.55);
 }
 
 .modal-content {
@@ -478,7 +551,7 @@ select:focus {
 .preview-box {
   margin-top: 14px;
   padding: 12px;
-  background: #f8fafc;
+  background: var(--surface-subtle);
   border: 1px solid var(--border);
   border-radius: 6px;
 }
@@ -525,18 +598,19 @@ select:focus {
   position: fixed;
   right: 20px;
   bottom: 20px;
-  background: #1e293b;
-  color: #fff;
+  background: var(--toast-bg);
+  color: var(--toast-text);
   padding: 10px 16px;
   border-radius: 8px;
   font-size: 13px;
   font-weight: 500;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.2);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.25);
   z-index: 100;
 }
 
 .toast.error {
   background: var(--expense);
+  color: #fff;
 }
 
 .hidden {
