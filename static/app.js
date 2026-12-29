@@ -733,8 +733,10 @@
         tr.appendChild(activeTd);
 
         const delTd = document.createElement("td");
-        const delBtn = el("button", "btn btn-danger btn-sm", "Löschen");
+        const delBtn = el("button", "btn btn-danger btn-sm btn-icon-action", "🗑️");
         delBtn.type = "button";
+        delBtn.title = "Regel löschen";
+        delBtn.setAttribute("aria-label", "Regel löschen");
         delBtn.addEventListener("click", async () => {
           try {
             await apiJson(`/api/rules/${rule.id}`, { method: "DELETE" });
@@ -814,12 +816,16 @@
           typeTd.textContent = tx.tx_type;
           actionTd.replaceChildren();
 
-          const editBtn = el("button", "btn btn-secondary btn-sm", "Bearbeiten");
+          const editBtn = el("button", "btn btn-secondary btn-sm btn-icon-action", "✏️");
           editBtn.type = "button";
+          editBtn.title = "Buchung bearbeiten";
+          editBtn.setAttribute("aria-label", "Buchung bearbeiten");
           editBtn.addEventListener("click", enterEditMode);
 
-          const delBtn = el("button", "btn btn-danger btn-sm", "Löschen");
+          const delBtn = el("button", "btn btn-danger btn-sm btn-icon-action", "🗑️");
           delBtn.type = "button";
+          delBtn.title = "Buchung löschen";
+          delBtn.setAttribute("aria-label", "Buchung löschen");
           delBtn.addEventListener("click", async () => {
             const label = tx.counterparty || tx.purpose || tx.booking_date;
             if (!window.confirm(`Buchung „${label}“ (${formatCents(tx.amount_cents)}) wirklich löschen?`)) {
