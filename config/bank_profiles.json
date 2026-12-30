@@ -1,26 +1,71 @@
 {
-  "default_de": {
-    "description": "Generisches deutsches Bank-CSV-Profil",
+  "sparkasse_camt": {
+    "description": "Sparkasse / CAMT-Export",
+    "delimiter": ";",
+    "encoding": "cp1252",
+    "fallback_encodings": ["utf-8-sig", "latin-1"],
+    "date_format": "%d.%m.%y",
+    "decimal_separator": ",",
+    "thousands_separator": ".",
+    "amount_is_cents": false,
+    "skip_rows": 0,
+    "auto_detect_header": true,
+    "default_tx_type": null,
+    "default_category": null,
+    "default_counterparty": null,
+    "columns": {
+      "account_name": ["Auftragskonto", "Bezeichnung Auftragskonto"],
+      "booking_date": ["Buchungstag", "Buchungsdatum", "Valutadatum"],
+      "amount": ["Betrag"],
+      "counterparty": ["Beguenstigter/Zahlungspflichtiger", "Begünstigter/Zahlungspflichtiger"],
+      "iban": ["Kontonummer/IBAN", "IBAN"],
+      "mandate_ref": ["Mandatsreferenz"],
+      "purpose": ["Verwendungszweck", "Buchungstext", "Info"]
+    }
+  },
+  "vr_bank": {
+    "description": "Volksbank / Raiffeisenbank Export",
     "delimiter": ";",
     "encoding": "utf-8-sig",
     "fallback_encodings": ["cp1252", "latin-1"],
     "date_format": "%d.%m.%Y",
     "decimal_separator": ",",
     "thousands_separator": ".",
+    "amount_is_cents": false,
     "skip_rows": 0,
     "auto_detect_header": true,
-    "skip_pending_status": ["Vorgemerkt", "PENDING"],
+    "default_tx_type": null,
+    "default_category": null,
+    "default_counterparty": null,
     "columns": {
-      "booking_date": ["Buchungstag", "Buchungsdatum", "Datum"],
-      "counterparty": ["Begünstigter/Zahlungspflichtiger", "Empfänger", "Auftraggeber/Empfänger", "Name"],
-      "iban": ["Kontonummer/IBAN", "IBAN", "Konto/IBAN"],
-      "mandate_ref": ["Mandatsreferenz", "SEPA-Mandatsreferenz"],
-      "purpose": ["Verwendungszweck", "Buchungstext", "Beschreibung"],
-      "amount": ["Betrag", "Umsatz"],
-      "debit_column": ["Soll"],
-      "credit_column": ["Haben"],
-      "debit_credit_indicator": ["Soll/Haben", "S/H"],
-      "status": ["Info", "Status"]
+      "account_name": ["Bezeichnung Auftragskonto", "Auftragskonto"],
+      "booking_date": ["Buchungstag", "Buchungsdatum", "Valutadatum"],
+      "amount": ["Betrag"],
+      "counterparty": ["Name Zahlungsbeteiligter", "Beguenstigter/Zahlungspflichtiger"],
+      "iban": ["IBAN Zahlungsbeteiligter", "Kontonummer/IBAN"],
+      "mandate_ref": ["Mandatsreferenz"],
+      "purpose": ["Verwendungszweck", "Buchungstext", "Bemerkung"]
+    }
+  },
+  "aktien_gehalt": {
+    "description": "Mitarbeiteraktien als Gehaltsbestandteil",
+    "delimiter": ";",
+    "encoding": "utf-8-sig",
+    "fallback_encodings": ["cp1252", "latin-1"],
+    "date_format": "%d %b %Y",
+    "decimal_separator": ",",
+    "thousands_separator": ".",
+    "amount_is_cents": false,
+    "skip_rows": 0,
+    "auto_detect_header": true,
+    "default_tx_type": "income",
+    "default_category": "Gehalt (Aktien)",
+    "default_counterparty": "Arbeitgeber (Aktienprogramm)",
+    "columns": {
+      "booking_date": ["Kaufdatum", "Beitragsdatum"],
+      "fallback_date": ["Beitragsdatum"],
+      "amount": ["Betrag des Beitrags"],
+      "purpose_parts": ["Beitragsart", "Planzyklus", "Gekaufte Aktien"]
     }
   }
 }
