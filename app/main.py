@@ -512,16 +512,29 @@ def get_analytics(
             _add_sankey_node(node_id, cat)
             sankey_links.append({"source": "budget", "target": node_id, "value_cents": val})
 
-        if positive_stock_income > 0:
-            _add_sankey_node("sav:Aktien Arbeitgeber", "Aktien Arbeitgeber (Sparen)")
+        total_saved_positive = positive_stock_income + sum(val for _, val in positive_savings)
+        if total_saved_positive > 0:
+            _add_sankey_node("sav_group:Sparen", "Sparen")
             sankey_links.append(
-                {"source": "budget", "target": "sav:Aktien Arbeitgeber", "value_cents": positive_stock_income}
+                {"source": "budget", "target": "sav_group:Sparen", "value_cents": total_saved_positive}
             )
 
-        for cat, val in sorted(positive_savings, key=lambda x: x[1], reverse=True):
-            node_id = f"sav:{cat}"
-            _add_sankey_node(node_id, f"{cat} (Sparen)")
-            sankey_links.append({"source": "budget", "target": node_id, "value_cents": val})
+            if positive_stock_income > 0:
+                _add_sankey_node("sav:Aktien Arbeitgeber", "Aktien Arbeitgeber (Sparen)")
+                sankey_links.append(
+                    {
+                        "source": "sav_group:Sparen",
+                        "target": "sav:Aktien Arbeitgeber",
+                        "value_cents": positive_stock_income,
+                    }
+                )
+
+            for cat, val in sorted(positive_savings, key=lambda x: x[1], reverse=True):
+                node_id = f"sav:{cat}"
+                _add_sankey_node(node_id, f"{cat} (Sparen)")
+                sankey_links.append(
+                    {"source": "sav_group:Sparen", "target": node_id, "value_cents": val}
+                )
 
         unallocated = total_in - total_out
         if unallocated > 0:

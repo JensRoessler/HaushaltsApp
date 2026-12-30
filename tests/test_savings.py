@@ -263,8 +263,9 @@ class TestSavingsTxType(unittest.TestCase):
             (l["source"], l["target"]): l["value_cents"]
             for l in analytics["sankey"]["links"]
         }
-        self.assertEqual(links_by_target[("budget", "sav:Sparen")], 25000)
-        self.assertEqual(links_by_target[("budget", "sav:Sparen Kinder")], 15000)
+        self.assertEqual(links_by_target[("budget", "sav_group:Sparen")], 40000)
+        self.assertEqual(links_by_target[("sav_group:Sparen", "sav:Sparen")], 25000)
+        self.assertEqual(links_by_target[("sav_group:Sparen", "sav:Sparen Kinder")], 15000)
         self.assertEqual(links_by_target[("budget", "out:Rest / Puffer")], 210000)
         self.assertEqual(kpis["total_saved_cents"], 40000)
 
@@ -308,6 +309,7 @@ class TestSavingsTxType(unittest.TestCase):
         sankey = analytics["sankey"]
         node_map = {n["name"]: n["display_name"] for n in sankey["nodes"]}
         self.assertEqual(node_map["in:Aktien Arbeitgeber"], "Aktien Arbeitgeber")
+        self.assertEqual(node_map["sav_group:Sparen"], "Sparen")
         self.assertEqual(node_map["sav:Aktien Arbeitgeber"], "Aktien Arbeitgeber (Sparen)")
         self.assertNotIn("in:Gehalt (Aktien)", node_map)
         self.assertEqual(node_map["out:Sonstiges"], "Sonstiges")
@@ -316,15 +318,22 @@ class TestSavingsTxType(unittest.TestCase):
 
         link_targets = [(l["source"], l["target"]) for l in sankey["links"]]
         self.assertIn(("in:Aktien Arbeitgeber", "budget"), link_targets)
-        self.assertIn(("budget", "sav:Aktien Arbeitgeber"), link_targets)
+        self.assertIn(("budget", "sav_group:Sparen"), link_targets)
+        self.assertIn(("sav_group:Sparen", "sav:Aktien Arbeitgeber"), link_targets)
+        self.assertIn(("sav_group:Sparen", "sav:Sonstiges"), link_targets)
         # Keine doppelten Links trotz gleichnamiger Kategorie 'Sonstiges'
         self.assertEqual(len(link_targets), len(set(link_targets)))
 
-        # Sankey-Fluss ist exakt balanciert: sum(links in) == sum(links out)
+        # Sankey-Fluss ist exakt balanciert: sum(links in) == sum(links out) für budget und sav_group:Sparen
         sum_in = sum(l["value_cents"] for l in sankey["links"] if l["target"] == "budget")
         sum_out = sum(l["value_cents"] for l in sankey["links"] if l["source"] == "budget")
         self.assertEqual(sum_in, sum_out)
         self.assertEqual(sum_in, 375000)
+
+        sav_in = sum(l["value_cents"] for l in sankey["links"] if l["target"] == "sav_group:Sparen")
+        sav_out = sum(l["value_cents"] for l in sankey["links"] if l["source"] == "sav_group:Sparen")
+        self.assertEqual(sav_in, sav_out)
+        self.assertEqual(sav_in, 95000)
 
 
 if __name__ == "__main__":
