@@ -435,6 +435,7 @@ def get_analytics(
     expense_by_cat: Dict[str, int] = defaultdict(int)
     savings_by_cat: Dict[str, int] = defaultdict(int)
     total_income_cents = 0
+    total_stock_income_cents = 0
     total_expense_cents = 0
     total_savings_cents = 0
     uncategorized_count = 0
@@ -450,6 +451,8 @@ def get_analytics(
         if tx_type == "income":
             total_income_cents += amount_cents
             income_by_cat[cat] += amount_cents
+            if "aktien" in cat.lower():
+                total_stock_income_cents += amount_cents
         elif tx_type == "expense":
             expense_val = -amount_cents
             total_expense_cents += expense_val
@@ -496,8 +499,8 @@ def get_analytics(
             sankey_links.append({"source": "budget", "target": node_id, "value_cents": val})
 
         for cat, val in sorted(positive_savings, key=lambda x: x[1], reverse=True):
-            node_id = f"out:{cat}"
-            _add_sankey_node(node_id, cat)
+            node_id = f"sav:{cat}"
+            _add_sankey_node(node_id, f"{cat} (Sparen)")
             sankey_links.append({"source": "budget", "target": node_id, "value_cents": val})
 
         if total_in > total_out:
@@ -518,6 +521,7 @@ def get_analytics(
     return {
         "kpis": {
             "income_cents": total_income_cents,
+            "stock_income_cents": total_stock_income_cents,
             "expense_cents": total_expense_cents,
             "savings_cents": total_savings_cents,
             # Freier Überschuss nach Abzug von Konsumausgaben und Sparraten

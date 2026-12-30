@@ -249,19 +249,59 @@ class TestSavingsTxType(unittest.TestCase):
         self.assertNotIn("Umbuchung", pie_names)
         self.assertEqual(sum(item["value_cents"] for item in analytics["pie_expenses"]), 50000)
 
-        # Sankey enthält beide Spar-Kategorien als out:-Zielknoten und Rest-Ersparnis
+        # Sankey enthält beide Spar-Kategorien als sav:-Zielknoten und Rest-Ersparnis
         sankey_nodes = {n["name"]: n["display_name"] for n in analytics["sankey"]["nodes"]}
-        self.assertIn("out:Sparen", sankey_nodes)
-        self.assertIn("out:Sparen Kinder", sankey_nodes)
+        self.assertIn("sav:Sparen", sankey_nodes)
+        self.assertEqual(sankey_nodes["sav:Sparen"], "Sparen (Sparen)")
+        self.assertIn("sav:Sparen Kinder", sankey_nodes)
+        self.assertEqual(sankey_nodes["sav:Sparen Kinder"], "Sparen Kinder (Sparen)")
         self.assertNotIn("out:Umbuchung", sankey_nodes)
+        self.assertNotIn("savings_rate_pct", kpis)
+        self.assertEqual(kpis["stock_income_cents"], 0)
 
         links_by_target = {
             (l["source"], l["target"]): l["value_cents"]
             for l in analytics["sankey"]["links"]
         }
-        self.assertEqual(links_by_target[("budget", "out:Sparen")], 25000)
-        self.assertEqual(links_by_target[("budget", "out:Sparen Kinder")], 15000)
+        self.assertEqual(links_by_target[("budget", "sav:Sparen")], 25000)
+        self.assertEqual(links_by_target[("budget", "sav:Sparen Kinder")], 15000)
         self.assertEqual(links_by_target[("budget", "out:Ersparnis")], 210000)
+
+    def test_sankey_no_collision_and_stock_income_kpi(self) -> None:
+        with get_connection(self.db_path) as conn:
+            conn.executemany(
+                """
+                INSERT INTO transactions (
+                    dedup_hash, account_name, booking_date, amount_cents,
+                    counterparty, purpose, category, tx_type, category_source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    ("h1", "Girokonto", "2026-11-01", 300000, "Arbeitgeber", "Gehalt", "Gehalt", "income", "manual"),
+                    ("h2", "Depot", "2026-11-02", 50000, "Arbeitgeber (Aktienprogramm)", "RSU", "Gehalt (Aktien)", "income", "manual"),
+                    ("h3", "Girokonto", "2026-11-03", -10000, "Shop", "Gebühr", "Sonstiges", "expense", "manual"),
+                    ("h4", "Girokonto", "2026-11-04", -20000, "Broker", "Sparrate", "Sonstiges", "savings", "manual"),
+                ],
+            )
+            conn.commit()
+
+        analytics = self.client.get("/api/analytics").json()
+        kpis = analytics["kpis"]
+        self.assertEqual(kpis["income_cents"], 350000)
+        self.assertEqual(kpis["stock_income_cents"], 50000)
+        self.assertEqual(kpis["expense_cents"], 10000)
+        self.assertEqual(kpis["savings_cents"], 20000)
+        self.assertEqual(kpis["balance_cents"], 320000)
+        self.assertNotIn("savings_rate_pct", kpis)
+
+        sankey = analytics["sankey"]
+        node_map = {n["name"]: n["display_name"] for n in sankey["nodes"]}
+        self.assertEqual(node_map["out:Sonstiges"], "Sonstiges")
+        self.assertEqual(node_map["sav:Sonstiges"], "Sonstiges (Sparen)")
+
+        link_targets = [(l["source"], l["target"]) for l in sankey["links"]]
+        # Keine doppelten Links trotz gleichnamiger Kategorie 'Sonstiges'
+        self.assertEqual(len(link_targets), len(set(link_targets)))
 
 
 if __name__ == "__main__":
