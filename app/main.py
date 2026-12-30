@@ -450,11 +450,12 @@ def get_analytics(
 
         if tx_type == "income":
             total_income_cents += amount_cents
-            income_by_cat[cat] += amount_cents
             cat_lower = cat.lower()
             acct_lower = (row["account_name"] or "").strip().lower()
             if "aktien" in cat_lower or "rsu" in cat_lower or acct_lower == "aktien_gehalt":
                 total_stock_income_cents += amount_cents
+            else:
+                income_by_cat[cat] += amount_cents
         elif tx_type == "expense":
             expense_val = -amount_cents
             total_expense_cents += expense_val
@@ -483,12 +484,23 @@ def get_analytics(
     positive_incomes = [(cat, val) for cat, val in income_by_cat.items() if val > 0]
     positive_expenses = [(cat, val) for cat, val in expense_by_cat.items() if val > 0]
     positive_savings = [(cat, val) for cat, val in savings_by_cat.items() if val > 0]
+    positive_stock_income = total_stock_income_cents if total_stock_income_cents > 0 else 0
 
-    total_in = sum(val for _, val in positive_incomes)
-    total_out = sum(val for _, val in positive_expenses) + sum(val for _, val in positive_savings)
+    total_in = positive_stock_income + sum(val for _, val in positive_incomes)
+    total_out = (
+        sum(val for _, val in positive_expenses)
+        + positive_stock_income
+        + sum(val for _, val in positive_savings)
+    )
 
     if total_in > 0 or total_out > 0:
         _add_sankey_node("budget", "Gesamtbudget")
+
+        if positive_stock_income > 0:
+            _add_sankey_node("in:Aktien Arbeitgeber", "Aktien Arbeitgeber")
+            sankey_links.append(
+                {"source": "in:Aktien Arbeitgeber", "target": "budget", "value_cents": positive_stock_income}
+            )
 
         for cat, val in sorted(positive_incomes, key=lambda x: x[1], reverse=True):
             node_id = f"in:{cat}"
@@ -500,25 +512,34 @@ def get_analytics(
             _add_sankey_node(node_id, cat)
             sankey_links.append({"source": "budget", "target": node_id, "value_cents": val})
 
+        if positive_stock_income > 0:
+            _add_sankey_node("sav:Aktien Arbeitgeber", "Aktien Arbeitgeber (Sparen)")
+            sankey_links.append(
+                {"source": "budget", "target": "sav:Aktien Arbeitgeber", "value_cents": positive_stock_income}
+            )
+
         for cat, val in sorted(positive_savings, key=lambda x: x[1], reverse=True):
             node_id = f"sav:{cat}"
             _add_sankey_node(node_id, f"{cat} (Sparen)")
             sankey_links.append({"source": "budget", "target": node_id, "value_cents": val})
 
-        if total_in > total_out:
-            _add_sankey_node("out:Ersparnis", "Ersparnis")
+        unallocated = total_in - total_out
+        if unallocated > 0:
+            _add_sankey_node("out:Rest / Puffer", "Rest / Puffer")
             sankey_links.append(
-                {"source": "budget", "target": "out:Ersparnis", "value_cents": total_in - total_out}
+                {"source": "budget", "target": "out:Rest / Puffer", "value_cents": unallocated}
             )
-        elif total_out > total_in:
-            _add_sankey_node("in:Rücklagen / Defizit", "Rücklagen / Defizit")
+        elif unallocated < 0:
+            _add_sankey_node("in:Defizit", "Defizit")
             sankey_links.append(
                 {
-                    "source": "in:Rücklagen / Defizit",
+                    "source": "in:Defizit",
                     "target": "budget",
-                    "value_cents": total_out - total_in,
+                    "value_cents": -unallocated,
                 }
             )
+
+    total_saved_cents = total_stock_income_cents + total_savings_cents
 
     return {
         "kpis": {
@@ -526,7 +547,8 @@ def get_analytics(
             "stock_income_cents": total_stock_income_cents,
             "expense_cents": total_expense_cents,
             "savings_cents": total_savings_cents,
-            "total_wealth_savings_cents": total_savings_cents + total_stock_income_cents,
+            "total_saved_cents": total_saved_cents,
+            "total_wealth_savings_cents": total_saved_cents,
             # Freier Überschuss nach Abzug von Konsumausgaben und Sparraten
             "balance_cents": total_income_cents - total_expense_cents - total_savings_cents,
             "uncategorized_count": uncategorized_count,

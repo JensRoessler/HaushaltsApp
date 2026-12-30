@@ -265,7 +265,8 @@ class TestSavingsTxType(unittest.TestCase):
         }
         self.assertEqual(links_by_target[("budget", "sav:Sparen")], 25000)
         self.assertEqual(links_by_target[("budget", "sav:Sparen Kinder")], 15000)
-        self.assertEqual(links_by_target[("budget", "out:Ersparnis")], 210000)
+        self.assertEqual(links_by_target[("budget", "out:Rest / Puffer")], 210000)
+        self.assertEqual(kpis["total_saved_cents"], 40000)
 
     def test_sankey_no_collision_and_stock_income_kpi(self) -> None:
         with get_connection(self.db_path) as conn:
@@ -299,20 +300,31 @@ class TestSavingsTxType(unittest.TestCase):
         self.assertEqual(kpis["stock_income_cents"], 75000)
         self.assertEqual(kpis["expense_cents"], 10000)
         self.assertEqual(kpis["savings_cents"], 20000)
-        self.assertEqual(kpis["total_wealth_savings_cents"], 95000)
+        self.assertEqual(kpis["total_saved_cents"], kpis["stock_income_cents"] + kpis["savings_cents"])
+        self.assertEqual(kpis["total_saved_cents"], 95000)
         self.assertEqual(kpis["balance_cents"], 345000)
         self.assertNotIn("savings_rate_pct", kpis)
 
         sankey = analytics["sankey"]
         node_map = {n["name"]: n["display_name"] for n in sankey["nodes"]}
-        self.assertEqual(node_map["in:Gehalt (Aktien)"], "Gehalt (Aktien)")
+        self.assertEqual(node_map["in:Aktien Arbeitgeber"], "Aktien Arbeitgeber")
+        self.assertEqual(node_map["sav:Aktien Arbeitgeber"], "Aktien Arbeitgeber (Sparen)")
+        self.assertNotIn("in:Gehalt (Aktien)", node_map)
         self.assertEqual(node_map["out:Sonstiges"], "Sonstiges")
         self.assertEqual(node_map["sav:Sonstiges"], "Sonstiges (Sparen)")
+        self.assertEqual(node_map["out:Rest / Puffer"], "Rest / Puffer")
 
         link_targets = [(l["source"], l["target"]) for l in sankey["links"]]
-        self.assertIn(("in:Gehalt (Aktien)", "budget"), link_targets)
+        self.assertIn(("in:Aktien Arbeitgeber", "budget"), link_targets)
+        self.assertIn(("budget", "sav:Aktien Arbeitgeber"), link_targets)
         # Keine doppelten Links trotz gleichnamiger Kategorie 'Sonstiges'
         self.assertEqual(len(link_targets), len(set(link_targets)))
+
+        # Sankey-Fluss ist exakt balanciert: sum(links in) == sum(links out)
+        sum_in = sum(l["value_cents"] for l in sankey["links"] if l["target"] == "budget")
+        sum_out = sum(l["value_cents"] for l in sankey["links"] if l["source"] == "budget")
+        self.assertEqual(sum_in, sum_out)
+        self.assertEqual(sum_in, 375000)
 
 
 if __name__ == "__main__":

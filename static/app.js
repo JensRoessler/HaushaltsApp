@@ -186,6 +186,10 @@
       document.getElementById("kpi-income").textContent = formatCents(kpis.income_cents);
       document.getElementById("kpi-expense").textContent = formatCents(kpis.expense_cents);
       document.getElementById("kpi-savings").textContent = formatCents(kpis.savings_cents);
+      const totalSavedEl = document.getElementById("kpi-total-saved");
+      if (totalSavedEl) {
+        totalSavedEl.textContent = formatCents(kpis.total_saved_cents);
+      }
       const balEl = document.getElementById("kpi-balance");
       balEl.textContent = formatCents(kpis.balance_cents);
       balEl.classList.toggle("text-income", (kpis.balance_cents || 0) > 0);
