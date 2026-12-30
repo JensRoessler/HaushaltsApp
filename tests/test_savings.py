@@ -279,27 +279,38 @@ class TestSavingsTxType(unittest.TestCase):
                 [
                     ("h1", "Girokonto", "2026-11-01", 300000, "Arbeitgeber", "Gehalt", "Gehalt", "income", "manual"),
                     ("h2", "Depot", "2026-11-02", 50000, "Arbeitgeber (Aktienprogramm)", "RSU", "Gehalt (Aktien)", "income", "manual"),
+                    # Fälschlich als savings markierte positive Aktien-Gutschrift über account_name='aktien_gehalt'
+                    ("h2b", "aktien_gehalt", "2026-11-02", 25000, "Arbeitgeber", "Vesting", "Sonstiges", "savings", "manual"),
                     ("h3", "Girokonto", "2026-11-03", -10000, "Shop", "Gebühr", "Sonstiges", "expense", "manual"),
                     ("h4", "Girokonto", "2026-11-04", -20000, "Broker", "Sparrate", "Sonstiges", "savings", "manual"),
                 ],
             )
             conn.commit()
 
+        # Einmalige/idempotente DB-Korrektur durch init_db setzt h2b auf 'income' zurück
+        init_db(self.db_path)
+        with get_connection(self.db_path) as conn:
+            h2b = conn.execute("SELECT tx_type FROM transactions WHERE dedup_hash = 'h2b'").fetchone()
+            self.assertEqual(h2b["tx_type"], "income")
+
         analytics = self.client.get("/api/analytics").json()
         kpis = analytics["kpis"]
-        self.assertEqual(kpis["income_cents"], 350000)
-        self.assertEqual(kpis["stock_income_cents"], 50000)
+        self.assertEqual(kpis["income_cents"], 375000)
+        self.assertEqual(kpis["stock_income_cents"], 75000)
         self.assertEqual(kpis["expense_cents"], 10000)
         self.assertEqual(kpis["savings_cents"], 20000)
-        self.assertEqual(kpis["balance_cents"], 320000)
+        self.assertEqual(kpis["total_wealth_savings_cents"], 95000)
+        self.assertEqual(kpis["balance_cents"], 345000)
         self.assertNotIn("savings_rate_pct", kpis)
 
         sankey = analytics["sankey"]
         node_map = {n["name"]: n["display_name"] for n in sankey["nodes"]}
+        self.assertEqual(node_map["in:Gehalt (Aktien)"], "Gehalt (Aktien)")
         self.assertEqual(node_map["out:Sonstiges"], "Sonstiges")
         self.assertEqual(node_map["sav:Sonstiges"], "Sonstiges (Sparen)")
 
         link_targets = [(l["source"], l["target"]) for l in sankey["links"]]
+        self.assertIn(("in:Gehalt (Aktien)", "budget"), link_targets)
         # Keine doppelten Links trotz gleichnamiger Kategorie 'Sonstiges'
         self.assertEqual(len(link_targets), len(set(link_targets)))
 

@@ -424,7 +424,7 @@ def get_analytics(
     with get_connection(db_path) as conn:
         rows = conn.execute(
             f"""
-            SELECT amount_cents, category, tx_type, category_source
+            SELECT amount_cents, account_name, category, tx_type, category_source
             FROM transactions
             {where_sql}
             """,
@@ -451,7 +451,9 @@ def get_analytics(
         if tx_type == "income":
             total_income_cents += amount_cents
             income_by_cat[cat] += amount_cents
-            if "aktien" in cat.lower():
+            cat_lower = cat.lower()
+            acct_lower = (row["account_name"] or "").strip().lower()
+            if "aktien" in cat_lower or "rsu" in cat_lower or acct_lower == "aktien_gehalt":
                 total_stock_income_cents += amount_cents
         elif tx_type == "expense":
             expense_val = -amount_cents
@@ -524,6 +526,7 @@ def get_analytics(
             "stock_income_cents": total_stock_income_cents,
             "expense_cents": total_expense_cents,
             "savings_cents": total_savings_cents,
+            "total_wealth_savings_cents": total_savings_cents + total_stock_income_cents,
             # Freier Überschuss nach Abzug von Konsumausgaben und Sparraten
             "balance_cents": total_income_cents - total_expense_cents - total_savings_cents,
             "uncategorized_count": uncategorized_count,

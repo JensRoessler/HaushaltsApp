@@ -161,6 +161,19 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> Path:
     with get_connection(path) as conn:
         conn.executescript(SCHEMA_SQL)
         _migrate_tx_type_constraints(conn)
+        conn.execute(
+            """
+            UPDATE transactions
+            SET tx_type = 'income'
+            WHERE tx_type = 'savings'
+              AND amount_cents > 0
+              AND (
+                  LOWER(COALESCE(category, '')) LIKE '%aktien%'
+                  OR LOWER(COALESCE(category, '')) LIKE '%rsu%'
+                  OR LOWER(COALESCE(account_name, '')) = 'aktien_gehalt'
+              )
+            """
+        )
         conn.commit()
     return path
 
