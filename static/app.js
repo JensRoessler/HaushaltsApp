@@ -575,7 +575,8 @@
               const src = nodeLabels[d.source] || d.source;
               const tgt = nodeLabels[d.target] || d.target;
               const status = d.paired ? "gepaart" : "ungepaart";
-              return `${src} → ${tgt}<br/><strong>${formatCents(d.value)}</strong> (${d.kind}, ${status}, ${d.tx_count} Buchung(en))`;
+              const via = d.mapping_source ? `, via ${d.mapping_source}` : "";
+              return `${src} → ${tgt}<br/><strong>${formatCents(d.value)}</strong> (${d.kind}, ${status}${via}, ${d.tx_count} Buchung(en))`;
             }
             return nodeLabels[params.name] || params.name;
           },
@@ -653,6 +654,7 @@
       tr.appendChild(el("td", null, tx.booking_date));
       tr.appendChild(el("td", null, tx.account_name));
       tr.appendChild(el("td", null, tx.counterparty || "—"));
+      tr.appendChild(el("td", "sub-cell", tx.iban || "—"));
       tr.appendChild(el("td", null, tx.purpose || "—"));
       tr.appendChild(
         el(
@@ -664,9 +666,128 @@
       const typeTd = document.createElement("td");
       typeTd.appendChild(createTxTypeBadge(tx.tx_type));
       tr.appendChild(typeTd);
+
+      const actTd = el("td", "action-cell");
+      const assignBtn = el("button", "btn btn-secondary btn-sm", "IBAN zuordnen");
+      assignBtn.type = "button";
+      assignBtn.addEventListener("click", () => {
+        openAccountModal({
+          name: tx.counterparty || (tx.tx_type === "savings" ? "Aktiendepot" : "Tagesgeld"),
+          account_type: tx.tx_type === "savings" ? "brokerage" : "savings",
+          iban: tx.iban || "",
+          is_external_tracked: 1,
+        });
+      });
+      actTd.appendChild(assignBtn);
+      tr.appendChild(actTd);
+
       tbody.appendChild(tr);
     });
   }
+
+  // --- Account Registry Modal ---
+  const accountModal = document.getElementById("account-modal");
+  const accountModalForm = document.getElementById("account-modal-form");
+
+  function resetAccountForm(prefill = {}) {
+    document.getElementById("acc-reg-id").value = prefill.id || "";
+    document.getElementById("acc-reg-name").value = prefill.name || "";
+    document.getElementById("acc-reg-type").value = prefill.account_type || "checking";
+    document.getElementById("acc-reg-iban").value = prefill.iban || "";
+    document.getElementById("acc-reg-notes").value = prefill.notes || "";
+    document.getElementById("acc-reg-external").checked = Boolean(prefill.is_external_tracked);
+  }
+
+  async function loadAccountsRegistry() {
+    try {
+      const data = await apiJson("/api/accounts");
+      const accounts = data.accounts || [];
+      const tbody = document.getElementById("accounts-registry-tbody");
+      if (!tbody) return;
+      tbody.replaceChildren();
+
+      accounts.forEach((acc) => {
+        const tr = document.createElement("tr");
+        const nameTd = document.createElement("td");
+        nameTd.appendChild(el("span", null, acc.name));
+        if (!acc.registered) {
+          nameTd.appendChild(el("span", "sub-cell", " (nur CSV)"));
+        }
+        tr.appendChild(nameTd);
+        tr.appendChild(el("td", null, acc.account_type));
+        tr.appendChild(el("td", "sub-cell", acc.iban || "—"));
+
+        const actTd = el("td", "action-cell");
+        const editBtn = el("button", "btn btn-secondary btn-sm btn-icon-action", "✏️");
+        editBtn.type = "button";
+        editBtn.title = "Konto bearbeiten";
+        editBtn.addEventListener("click", () => resetAccountForm(acc));
+        actTd.appendChild(editBtn);
+
+        if (acc.id) {
+          const delBtn = el("button", "btn btn-danger btn-sm btn-icon-action", "🗑️");
+          delBtn.type = "button";
+          delBtn.title = "Konto-Eintrag löschen";
+          delBtn.addEventListener("click", async () => {
+            try {
+              await apiJson(`/api/accounts/${acc.id}`, { method: "DELETE" });
+              showToast("Konto-Eintrag gelöscht.");
+              await Promise.all([loadAccountsRegistry(), loadAccountFlow()]);
+            } catch (err) {
+              showToast(`Löschen fehlgeschlagen: ${err.message}`, true);
+            }
+          });
+          actTd.appendChild(delBtn);
+        }
+
+        tr.appendChild(actTd);
+        tbody.appendChild(tr);
+      });
+    } catch (err) {
+      showToast(`Konten konnten nicht geladen werden: ${err.message}`, true);
+    }
+  }
+
+  function openAccountModal(prefill = {}) {
+    resetAccountForm(prefill);
+    accountModal.classList.remove("hidden");
+    loadAccountsRegistry();
+  }
+
+  function closeAccountModal() {
+    accountModal.classList.add("hidden");
+  }
+
+  document.getElementById("btn-manage-accounts").addEventListener("click", () => openAccountModal());
+  document.getElementById("btn-close-account-modal").addEventListener("click", closeAccountModal);
+  document.getElementById("btn-reset-account-form").addEventListener("click", () => resetAccountForm());
+  accountModal.querySelector(".modal-backdrop").addEventListener("click", closeAccountModal);
+
+  accountModalForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const idVal = document.getElementById("acc-reg-id").value;
+    const payload = {
+      id: idVal ? Number(idVal) : null,
+      name: document.getElementById("acc-reg-name").value.trim(),
+      account_type: document.getElementById("acc-reg-type").value,
+      iban: document.getElementById("acc-reg-iban").value.trim() || null,
+      notes: document.getElementById("acc-reg-notes").value.trim() || null,
+      is_external_tracked: document.getElementById("acc-reg-external").checked ? 1 : 0,
+    };
+
+    try {
+      await apiJson("/api/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      showToast("Konto gespeichert.");
+      resetAccountForm();
+      await Promise.all([loadAccountsRegistry(), loadAccountFlow()]);
+    } catch (err) {
+      showToast(`Konto konnte nicht gespeichert werden: ${err.message}`, true);
+    }
+  });
 
   // --- Tab 2: CSV Import & Uncategorized Cleanup ---
   const dropZone = document.getElementById("drop-zone");

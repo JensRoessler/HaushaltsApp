@@ -106,12 +106,15 @@
             <h2>Kontenfluss (PV-Schema)</h2>
             <span id="account-flow-period" class="hint">Zeitraum: Alle Buchungen (Filter über Dashboard)</span>
           </div>
-          <div class="flow-legend">
-            <span class="legend-item"><span class="legend-dot dot-income"></span>Einnahmen</span>
-            <span class="legend-item"><span class="legend-dot dot-expense"></span>Ausgaben</span>
-            <span class="legend-item"><span class="legend-dot dot-savings"></span>Sparen</span>
-            <span class="legend-item"><span class="legend-dot dot-transfer"></span>Umbuchung</span>
-            <span class="legend-item"><span class="legend-dash"></span>Ungepaart</span>
+          <div class="header-actions">
+            <div class="flow-legend">
+              <span class="legend-item"><span class="legend-dot dot-income"></span>Einnahmen</span>
+              <span class="legend-item"><span class="legend-dot dot-expense"></span>Ausgaben</span>
+              <span class="legend-item"><span class="legend-dot dot-savings"></span>Sparen</span>
+              <span class="legend-item"><span class="legend-dot dot-transfer"></span>Umbuchung</span>
+              <span class="legend-item"><span class="legend-dash"></span>Ungepaart</span>
+            </div>
+            <button id="btn-manage-accounts" class="btn btn-secondary btn-sm" type="button">Konten verwalten</button>
           </div>
         </div>
         <div id="chart-account-flow" class="chart-box chart-box-tall"></div>
@@ -132,9 +135,11 @@
                 <th>Datum</th>
                 <th>Konto</th>
                 <th>Empfänger</th>
+                <th>IBAN</th>
                 <th>Verwendungszweck</th>
                 <th class="num">Betrag</th>
                 <th>Typ</th>
+                <th>Aktion</th>
               </tr>
             </thead>
             <tbody id="unpaired-tbody"></tbody>
@@ -353,6 +358,72 @@
           <button type="submit" class="btn btn-primary">Regel speichern &amp; anwenden</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Modal: Konten-Verwaltung (Registry & IBAN-Zuordnung) -->
+  <div id="account-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="account-modal-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content card">
+      <div class="card-header">
+        <h2 id="account-modal-title">Konten verwalten (IBAN-Zuordnung)</h2>
+        <button id="btn-close-account-modal" class="btn-icon" aria-label="Schließen">&times;</button>
+      </div>
+      <form id="account-modal-form" autocomplete="off">
+        <input type="hidden" id="acc-reg-id">
+        <div class="modal-grid">
+          <div class="form-field">
+            <label for="acc-reg-name">Kontoname</label>
+            <input type="text" id="acc-reg-name" placeholder="z. B. Tagesgeld, Aktiendepot" required>
+          </div>
+          <div class="form-field">
+            <label for="acc-reg-type">Kontotyp</label>
+            <select id="acc-reg-type">
+              <option value="checking">Girokonto (checking)</option>
+              <option value="savings">Tagesgeld / Sparen (savings)</option>
+              <option value="brokerage">Depot / Wertpapiere (brokerage)</option>
+              <option value="cash">Bargeld (cash)</option>
+            </select>
+          </div>
+          <div class="form-field full-span">
+            <label for="acc-reg-iban">IBAN (für automatisches Fluss-Mapping)</label>
+            <input type="text" id="acc-reg-iban" placeholder="z. B. DE89370400440532013000" spellcheck="false">
+          </div>
+          <div class="form-field full-span">
+            <label for="acc-reg-notes">Notizen (optional)</label>
+            <input type="text" id="acc-reg-notes" placeholder="z. B. ING Extra-Konto">
+          </div>
+          <div class="form-field full-span">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="acc-reg-external">
+              <span>Externes Ziel-/Quellkonto ohne eigenen CSV-Import</span>
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btn-reset-account-form" class="btn btn-secondary">Neu / Zurücksetzen</button>
+          <button type="submit" class="btn btn-primary">Konto speichern</button>
+        </div>
+      </form>
+
+      <div class="preview-box">
+        <div class="preview-header">
+          <strong>Registrierte &amp; erkannte Konten</strong>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Typ</th>
+                <th>IBAN</th>
+                <th>Aktion</th>
+              </tr>
+            </thead>
+            <tbody id="accounts-registry-tbody"></tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </div>
 

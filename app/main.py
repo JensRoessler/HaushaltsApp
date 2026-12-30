@@ -11,13 +11,23 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.account_flow import compute_account_flow
+from app.account_flow import compute_account_flow, normalize_iban_value
 from app.db import BASE_DIR, DEFAULT_DB_PATH, get_connection, init_db
 from app.normalizer import DEFAULT_PROFILES_PATH, import_csv_bytes
 from app.rules_engine import apply_rules, preview_rule, validate_rule_spec
 
 STATIC_DIR = BASE_DIR / "static"
 CATEGORIES_PATH = BASE_DIR / "config" / "categories.json"
+
+
+class AccountUpsert(BaseModel):
+    id: Optional[int] = None
+    name: str
+    account_type: Literal["checking", "savings", "brokerage", "cash"] = "checking"
+    iban: Optional[str] = None
+    is_external_tracked: int = Field(default=0, ge=0, le=1)
+    notes: Optional[str] = None
+    opening_balance_cents: Optional[int] = None
 
 
 class TransactionPatch(BaseModel):
@@ -573,6 +583,143 @@ def get_analytics(
             "links": sankey_links,
         },
     }
+
+
+@app.get("/api/accounts")
+def list_accounts(request: Request) -> Dict[str, Any]:
+    db_path = _get_db_path(request)
+    init_db(db_path)
+
+    with get_connection(db_path) as conn:
+        reg_rows = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT id, name, account_type, iban, is_external_tracked,
+                       notes, opening_balance_cents, created_at
+                FROM accounts
+                ORDER BY LOWER(name) ASC
+                """
+            ).fetchall()
+        ]
+        tx_names = [
+            r[0].strip()
+            for r in conn.execute(
+                "SELECT DISTINCT account_name FROM transactions WHERE account_name IS NOT NULL AND TRIM(account_name) != ''"
+            ).fetchall()
+        ]
+
+    seen_names = {r["name"].lower() for r in reg_rows}
+    accounts: List[Dict[str, Any]] = [{**r, "registered": True} for r in reg_rows]
+    for name in sorted(tx_names, key=str.lower):
+        if name.lower() not in seen_names:
+            seen_names.add(name.lower())
+            accounts.append(
+                {
+                    "id": None,
+                    "name": name,
+                    "account_type": "checking",
+                    "iban": None,
+                    "is_external_tracked": 0,
+                    "notes": None,
+                    "opening_balance_cents": None,
+                    "created_at": None,
+                    "registered": False,
+                }
+            )
+
+    return {"accounts": accounts}
+
+
+@app.post("/api/accounts")
+def upsert_account(payload: AccountUpsert, request: Request) -> Dict[str, Any]:
+    db_path = _get_db_path(request)
+    init_db(db_path)
+
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Kontoname darf nicht leer sein.")
+
+    iban = normalize_iban_value(payload.iban)
+    notes = (payload.notes or "").strip() or None
+
+    with get_connection(db_path) as conn:
+        existing = None
+        if payload.id is not None:
+            existing = conn.execute("SELECT * FROM accounts WHERE id = ?", (payload.id,)).fetchone()
+            if existing is None:
+                raise HTTPException(status_code=404, detail="Konto nicht gefunden")
+        else:
+            existing = conn.execute("SELECT * FROM accounts WHERE name = ?", (name,)).fetchone()
+
+        exclude_id = existing["id"] if existing is not None else -1
+        if iban:
+            dup = conn.execute(
+                "SELECT id, name FROM accounts WHERE iban = ? AND id != ?",
+                (iban, exclude_id),
+            ).fetchone()
+            if dup is not None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"IBAN {iban} ist bereits dem Konto '{dup['name']}' zugeordnet.",
+                )
+
+        if existing is not None:
+            conn.execute(
+                """
+                UPDATE accounts
+                SET name = ?, account_type = ?, iban = ?, is_external_tracked = ?,
+                    notes = ?, opening_balance_cents = ?
+                WHERE id = ?
+                """,
+                (
+                    name,
+                    payload.account_type,
+                    iban,
+                    payload.is_external_tracked,
+                    notes,
+                    payload.opening_balance_cents,
+                    existing["id"],
+                ),
+            )
+            account_id = existing["id"]
+        else:
+            cursor = conn.execute(
+                """
+                INSERT INTO accounts (
+                    name, account_type, iban, is_external_tracked, notes, opening_balance_cents
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    name,
+                    payload.account_type,
+                    iban,
+                    payload.is_external_tracked,
+                    notes,
+                    payload.opening_balance_cents,
+                ),
+            )
+            account_id = cursor.lastrowid
+
+        conn.commit()
+        saved = dict(conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone())
+        saved["registered"] = True
+
+    return {"account": saved}
+
+
+@app.delete("/api/accounts/{account_id}")
+def delete_account(account_id: int, request: Request) -> Dict[str, Any]:
+    db_path = _get_db_path(request)
+    init_db(db_path)
+
+    with get_connection(db_path) as conn:
+        cursor = conn.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
+        conn.commit()
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Konto nicht gefunden")
+
+    return {"deleted": True, "id": account_id}
 
 
 @app.get("/api/accounts/flow")

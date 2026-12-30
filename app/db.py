@@ -39,10 +39,22 @@ CREATE TABLE IF NOT EXISTS transactions (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    account_type TEXT NOT NULL DEFAULT 'checking' CHECK (account_type IN ('checking', 'savings', 'brokerage', 'cash')),
+    iban TEXT,
+    is_external_tracked INTEGER NOT NULL DEFAULT 0,
+    notes TEXT,
+    opening_balance_cents INTEGER,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE INDEX IF NOT EXISTS idx_transactions_booking_date ON transactions(booking_date);
 CREATE INDEX IF NOT EXISTS idx_transactions_category_source ON transactions(category_source);
 CREATE INDEX IF NOT EXISTS idx_transactions_tx_type ON transactions(tx_type);
 CREATE INDEX IF NOT EXISTS idx_rules_active_priority ON rules(active, priority);
+CREATE INDEX IF NOT EXISTS idx_accounts_iban ON accounts(iban);
 """
 
 

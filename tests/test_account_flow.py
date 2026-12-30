@@ -77,23 +77,44 @@ class TestAccountFlow(unittest.TestCase):
 
         # 2. Kanten prüfen
         edges = data["edges"]
-        edge_map = {(e["source"], e["target"], e["kind"], e["paired"]): e for e in edges}
+        edge_map = {
+            (e["source"], e["target"], e["kind"], e["mapping_source"], e["paired"]): e
+            for e in edges
+        }
 
         # Gepaarte Hin- und Rückbuchung als zwei getrennte Kanten
-        self.assertIn(("acc:Girokonto", "acc:Tagesgeld", "transfer", True), edge_map)
-        self.assertEqual(edge_map[("acc:Girokonto", "acc:Tagesgeld", "transfer", True)]["value_cents"], 50000)
-        self.assertEqual(edge_map[("acc:Girokonto", "acc:Tagesgeld", "transfer", True)]["tx_count"], 1)
+        self.assertIn(("acc:Girokonto", "acc:Tagesgeld", "transfer", "paired", True), edge_map)
+        self.assertEqual(
+            edge_map[("acc:Girokonto", "acc:Tagesgeld", "transfer", "paired", True)]["value_cents"],
+            50000,
+        )
+        self.assertEqual(
+            edge_map[("acc:Girokonto", "acc:Tagesgeld", "transfer", "paired", True)]["tx_count"],
+            1,
+        )
 
-        self.assertIn(("acc:Tagesgeld", "acc:Girokonto", "transfer", True), edge_map)
-        self.assertEqual(edge_map[("acc:Tagesgeld", "acc:Girokonto", "transfer", True)]["value_cents"], 20000)
-        self.assertEqual(edge_map[("acc:Tagesgeld", "acc:Girokonto", "transfer", True)]["tx_count"], 1)
+        self.assertIn(("acc:Tagesgeld", "acc:Girokonto", "transfer", "paired", True), edge_map)
+        self.assertEqual(
+            edge_map[("acc:Tagesgeld", "acc:Girokonto", "transfer", "paired", True)]["value_cents"],
+            20000,
+        )
+        self.assertEqual(
+            edge_map[("acc:Tagesgeld", "acc:Girokonto", "transfer", "paired", True)]["tx_count"],
+            1,
+        )
 
-        # Ungepaarte Kanten (paired == False)
-        self.assertIn(("acc:Girokonto", "ext:savings_target", "savings", False), edge_map)
-        self.assertEqual(edge_map[("acc:Girokonto", "ext:savings_target", "savings", False)]["value_cents"], 25000)
+        # Ungepaarte Kanten (paired == False, mapping_source == "unmapped")
+        self.assertIn(("acc:Girokonto", "ext:savings_target", "savings", "unmapped", False), edge_map)
+        self.assertEqual(
+            edge_map[("acc:Girokonto", "ext:savings_target", "savings", "unmapped", False)]["value_cents"],
+            25000,
+        )
 
-        self.assertIn(("acc:Girokonto", "ext:unpaired", "transfer", False), edge_map)
-        self.assertEqual(edge_map[("acc:Girokonto", "ext:unpaired", "transfer", False)]["value_cents"], 10000)
+        self.assertIn(("acc:Girokonto", "ext:missing", "transfer", "unmapped", False), edge_map)
+        self.assertEqual(
+            edge_map[("acc:Girokonto", "ext:missing", "transfer", "unmapped", False)]["value_cents"],
+            10000,
+        )
 
         # 3. Kontroll-Liste ungepaarter Transfers
         unpaired_purposes = {u["purpose"] for u in data["unpaired_transfers"]}
@@ -106,6 +127,92 @@ class TestAccountFlow(unittest.TestCase):
         self.assertEqual(akpis["income_cents"], 300000)
         self.assertEqual(akpis["expense_cents"], 120000)
         self.assertEqual(akpis["savings_cents"], 25000)
+
+    def test_accounts_registry_and_iban_mapping(self) -> None:
+        with get_connection(self.db_path) as conn:
+            conn.executemany(
+                """
+                INSERT INTO transactions (
+                    dedup_hash, account_name, booking_date, amount_cents,
+                    counterparty, iban, purpose, category, tx_type, category_source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    ("ib1", "Girokonto", "2026-12-01", 300000, "Arbeitgeber", "DE1111", "Gehalt", "Gehalt", "income", "manual"),
+                    # Abfluss auf Girokonto mit IBAN eines externen Tagesgelds (kein Tagesgeld-CSV importiert)
+                    ("ib2", "Girokonto", "2026-12-05", -40000, "ING Extra", "DE89 3704 0044 0532 0130 00", "Tagesgeld", "Umbuchung", "transfer", "manual"),
+                    # Sparrate auf Girokonto mit IBAN des Aktiendepots
+                    ("ib3", "Girokonto", "2026-12-10", -25000, "Trade Republic", "DE22999988887777666655", "ETF Sparplan", "Sparen", "savings", "manual"),
+                ],
+            )
+            conn.commit()
+
+        # 1. Vor Registry-Eintrag: Girokonto erscheint als nicht-registriert, beide Abflüsse sind ungepaart
+        acc_list_before = self.client.get("/api/accounts").json()["accounts"]
+        self.assertEqual(len(acc_list_before), 1)
+        self.assertEqual(acc_list_before[0]["name"], "Girokonto")
+        self.assertFalse(acc_list_before[0]["registered"])
+
+        flow_before = self.client.get("/api/accounts/flow").json()
+        self.assertEqual(len(flow_before["unpaired_transfers"]), 2)
+        self.assertEqual(
+            {u["iban"] for u in flow_before["unpaired_transfers"]},
+            {"DE89370400440532013000", "DE22999988887777666655"},
+        )
+
+        # 2. Tagesgeld und Aktiendepot per POST /api/accounts mit IBAN anlegen
+        r_tg = self.client.post(
+            "/api/accounts",
+            json={
+                "name": "Tagesgeld",
+                "account_type": "savings",
+                "iban": "de89 3704 0044 0532 0130 00",
+                "is_external_tracked": 1,
+            },
+        )
+        self.assertEqual(r_tg.status_code, 200)
+        self.assertEqual(r_tg.json()["account"]["iban"], "DE89370400440532013000")
+
+        # Doppelte IBAN wird abgelehnt
+        r_dup = self.client.post(
+            "/api/accounts",
+            json={"name": "Anderes Konto", "account_type": "savings", "iban": "DE89370400440532013000"},
+        )
+        self.assertEqual(r_dup.status_code, 400)
+
+        r_dep = self.client.post(
+            "/api/accounts",
+            json={
+                "name": "Aktiendepot",
+                "account_type": "brokerage",
+                "iban": "DE22999988887777666655",
+                "is_external_tracked": 1,
+            },
+        )
+        self.assertEqual(r_dep.status_code, 200)
+
+        # 3. Kontenfluss nutzt jetzt explizites IBAN-Mapping (mapping_source == "iban")
+        flow_after = self.client.get("/api/accounts/flow").json()
+        self.assertEqual(flow_after["unpaired_transfers"], [])
+        edge_map = {
+            (e["source"], e["target"], e["kind"], e["mapping_source"], e["paired"]): e
+            for e in flow_after["edges"]
+        }
+        self.assertEqual(
+            edge_map[("acc:Girokonto", "acc:Tagesgeld", "transfer", "iban", True)]["value_cents"],
+            40000,
+        )
+        self.assertEqual(
+            edge_map[("acc:Girokonto", "acc:Aktiendepot", "savings", "iban", True)]["value_cents"],
+            25000,
+        )
+
+        # 4. Registry-Eintrag löschen lässt transactions unberührt
+        tg_id = r_tg.json()["account"]["id"]
+        del_res = self.client.delete(f"/api/accounts/{tg_id}")
+        self.assertEqual(del_res.status_code, 200)
+        txs = self.client.get("/api/transactions").json()["transactions"]
+        self.assertEqual(len(txs), 3)
 
 
 if __name__ == "__main__":
