@@ -27,7 +27,19 @@
     const res = await fetch(url, options);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.detail || `HTTP ${res.status}`);
+      let detail = data.detail;
+      if (Array.isArray(detail)) {
+        detail = detail
+          .map((d) => {
+            if (typeof d === "string") return d;
+            const loc = Array.isArray(d.loc) ? d.loc.join(".") : "";
+            return loc ? `${loc}: ${d.msg || JSON.stringify(d)}` : (d.msg || JSON.stringify(d));
+          })
+          .join("; ");
+      } else if (detail && typeof detail === "object") {
+        detail = detail.msg || JSON.stringify(detail);
+      }
+      throw new Error(detail || `HTTP ${res.status}`);
     }
     return data;
   }
