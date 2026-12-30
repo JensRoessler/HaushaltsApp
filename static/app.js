@@ -336,8 +336,60 @@
     sankeyChart.resize();
   }
 
+  function applyMonthFilter(ym) {
+    const monthEl = document.getElementById("filter-month");
+    const fromEl = document.getElementById("filter-from");
+    const toEl = document.getElementById("filter-to");
+    if (!ym || !/^\d{4}-\d{2}$/.test(ym)) {
+      monthEl.value = "";
+      fromEl.value = "";
+      toEl.value = "";
+      loadAnalytics();
+      return;
+    }
+    const [yearStr, monthStr] = ym.split("-");
+    const year = Number(yearStr);
+    const month = Number(monthStr);
+    const lastDay = new Date(year, month, 0).getDate();
+    monthEl.value = ym;
+    fromEl.value = `${ym}-01`;
+    toEl.value = `${ym}-${String(lastDay).padStart(2, "0")}`;
+    loadAnalytics();
+  }
+
+  function shiftMonthFilter(delta) {
+    const monthEl = document.getElementById("filter-month");
+    let year;
+    let month;
+    if (monthEl.value && /^\d{4}-\d{2}$/.test(monthEl.value)) {
+      const [y, m] = monthEl.value.split("-").map(Number);
+      year = y;
+      month = m - 1 + delta;
+    } else {
+      const base = document.getElementById("filter-from").value;
+      const d = base ? new Date(`${base}T00:00:00`) : new Date();
+      year = d.getFullYear();
+      month = d.getMonth() + (base ? delta : 0);
+    }
+    const target = new Date(year, month, 1);
+    const ym = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, "0")}`;
+    applyMonthFilter(ym);
+  }
+
+  document.getElementById("filter-month").addEventListener("change", (e) => {
+    applyMonthFilter(e.target.value);
+  });
+  document.getElementById("btn-prev-month").addEventListener("click", () => shiftMonthFilter(-1));
+  document.getElementById("btn-next-month").addEventListener("click", () => shiftMonthFilter(1));
+  ["filter-from", "filter-to"].forEach((id) => {
+    document.getElementById(id).addEventListener("input", () => {
+      document.getElementById("filter-month").value = "";
+    });
+  });
+
   document.getElementById("btn-apply-analytics").addEventListener("click", loadAnalytics);
   document.getElementById("btn-reset-analytics").addEventListener("click", () => {
+    document.getElementById("filter-month").value = "";
     document.getElementById("filter-from").value = "";
     document.getElementById("filter-to").value = "";
     loadAnalytics();

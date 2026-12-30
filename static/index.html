@@ -32,6 +32,14 @@
     <section id="tab-dashboard" class="tab-panel active">
       <div class="card filter-bar">
         <div class="filter-group">
+          <label for="filter-month">Monat (Shortcut)</label>
+          <div class="month-shortcut">
+            <button id="btn-prev-month" class="btn btn-secondary btn-sm" type="button" title="Vorheriger Monat" aria-label="Vorheriger Monat">◀</button>
+            <input type="month" id="filter-month" title="Einzelnen Monat direkt auswählen">
+            <button id="btn-next-month" class="btn btn-secondary btn-sm" type="button" title="Nächster Monat" aria-label="Nächster Monat">▶</button>
+          </div>
+        </div>
+        <div class="filter-group">
           <label for="filter-from">Von</label>
           <input type="date" id="filter-from">
         </div>

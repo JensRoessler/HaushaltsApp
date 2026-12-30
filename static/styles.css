@@ -271,6 +271,12 @@ body {
   gap: 4px;
 }
 
+.month-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .filter-group label,
 .form-field label {
   font-size: 12px;
