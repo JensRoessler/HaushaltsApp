@@ -11,7 +11,7 @@ from app.db import DEFAULT_DB_PATH, get_connection, init_db
 
 VALID_MATCH_FIELDS = {"iban", "mandate_ref", "counterparty", "purpose"}
 VALID_MATCH_TYPES = {"exact", "contains", "regex"}
-VALID_TX_TYPES = {"income", "expense", "transfer"}
+VALID_TX_TYPES = {"income", "expense", "transfer", "savings"}
 
 
 def validate_rule_spec(rule: Mapping[str, Any]) -> None:

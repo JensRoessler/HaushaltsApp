@@ -173,6 +173,7 @@
 
       document.getElementById("kpi-income").textContent = formatCents(kpis.income_cents);
       document.getElementById("kpi-expense").textContent = formatCents(kpis.expense_cents);
+      document.getElementById("kpi-savings").textContent = formatCents(kpis.savings_cents);
       const balEl = document.getElementById("kpi-balance");
       balEl.textContent = formatCents(kpis.balance_cents);
       balEl.classList.toggle("text-income", (kpis.balance_cents || 0) > 0);
@@ -395,6 +396,7 @@
     [
       ["expense", "Ausgabe (expense)"],
       ["income", "Einnahme (income)"],
+      ["savings", "Sparen / Investments (savings)"],
       ["transfer", "Umbuchung (transfer)"],
     ].forEach(([val, label]) => {
       const opt = el("option", null, label);
@@ -403,6 +405,15 @@
       sel.appendChild(opt);
     });
     return sel;
+  }
+
+  function createTxTypeBadge(txType) {
+    const known = ["income", "expense", "savings", "transfer"];
+    const cls = known.includes(txType) ? `pill pill-type-${txType}` : "pill";
+    const labels = {
+      savings: "Sparen (savings)",
+    };
+    return el("span", cls, labels[txType] || txType);
   }
 
   async function loadUncategorized() {
@@ -710,7 +721,9 @@
         tr.appendChild(el("td", null, rule.match_type));
         tr.appendChild(el("td", null, rule.pattern));
         tr.appendChild(el("td", null, rule.target_category));
-        tr.appendChild(el("td", null, rule.target_tx_type));
+        const ruleTypeTd = document.createElement("td");
+        ruleTypeTd.appendChild(createTxTypeBadge(rule.target_tx_type));
+        tr.appendChild(ruleTypeTd);
 
         const activeTd = document.createElement("td");
         const activeCb = document.createElement("input");
@@ -801,7 +814,8 @@
         const catTd = el("td", null, tx.category || "Unkategorisiert");
         tr.appendChild(catTd);
 
-        const typeTd = el("td", null, tx.tx_type);
+        const typeTd = document.createElement("td");
+        typeTd.appendChild(createTxTypeBadge(tx.tx_type));
         tr.appendChild(typeTd);
 
         const srcTd = document.createElement("td");
@@ -813,7 +827,7 @@
 
         function renderReadActions() {
           catTd.textContent = tx.category || "Unkategorisiert";
-          typeTd.textContent = tx.tx_type;
+          typeTd.replaceChildren(createTxTypeBadge(tx.tx_type));
           actionTd.replaceChildren();
 
           const editBtn = el("button", "btn btn-secondary btn-sm btn-icon-action", "✏️");

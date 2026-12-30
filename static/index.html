@@ -55,7 +55,11 @@
           <div id="kpi-expense" class="kpi-value text-expense">0,00 €</div>
         </div>
         <div class="card kpi-card">
-          <div class="kpi-label">Saldo</div>
+          <div class="kpi-label">Sparen / Sparrate</div>
+          <div id="kpi-savings" class="kpi-value text-savings">0,00 €</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Saldo (Überschuss)</div>
           <div id="kpi-balance" class="kpi-value">0,00 €</div>
         </div>
         <div class="card kpi-card">
@@ -186,6 +190,7 @@
             <option value="">Alle Typen</option>
             <option value="expense">Ausgabe (expense)</option>
             <option value="income">Einnahme (income)</option>
+            <option value="savings">Sparen / Investments (savings)</option>
             <option value="transfer">Umbuchung (transfer)</option>
           </select>
           <select id="tx-status-filter">
@@ -265,6 +270,7 @@
             <select id="rule-tx-type">
               <option value="expense">expense</option>
               <option value="income">income</option>
+              <option value="savings">Sparen / Investments (savings)</option>
               <option value="transfer">transfer</option>
             </select>
           </div>

@@ -10,6 +10,7 @@
   --primary-hover: #1d4ed8;
   --income: #16a34a;
   --expense: #dc2626;
+  --savings: #0284c7;
   --warning: #d97706;
   --input-bg: #ffffff;
   --hover-bg: #f8fafc;
@@ -34,6 +35,14 @@
   --pill-rule-text: #166534;
   --pill-uncat-bg: #fee2e2;
   --pill-uncat-text: #991b1b;
+  --pill-savings-bg: #e0f2fe;
+  --pill-savings-text: #0369a1;
+  --pill-income-bg: #dcfce7;
+  --pill-income-text: #166534;
+  --pill-expense-bg: #fee2e2;
+  --pill-expense-text: #991b1b;
+  --pill-transfer-bg: #f1f5f9;
+  --pill-transfer-text: #475569;
   --toast-bg: #1e293b;
   --toast-text: #ffffff;
   --radius: 10px;
@@ -52,6 +61,7 @@
   --primary-hover: #2563eb;
   --income: #4ade80;
   --expense: #f87171;
+  --savings: #38bdf8;
   --warning: #fbbf24;
   --input-bg: #0f172a;
   --hover-bg: #263449;
@@ -76,6 +86,14 @@
   --pill-rule-text: #86efac;
   --pill-uncat-bg: #450a0a;
   --pill-uncat-text: #fca5a5;
+  --pill-savings-bg: #0c4a6e;
+  --pill-savings-text: #7dd3fc;
+  --pill-income-bg: #052e16;
+  --pill-income-text: #86efac;
+  --pill-expense-bg: #450a0a;
+  --pill-expense-text: #fca5a5;
+  --pill-transfer-bg: #334155;
+  --pill-transfer-text: #cbd5e1;
   --toast-bg: #f1f5f9;
   --toast-text: #0f172a;
   --shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
@@ -328,7 +346,7 @@ select:focus {
 
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 14px;
   margin-bottom: 18px;
 }
@@ -355,6 +373,10 @@ select:focus {
 
 .text-expense {
   color: var(--expense);
+}
+
+.text-savings {
+  color: var(--savings);
 }
 
 .charts-grid {
@@ -516,6 +538,26 @@ select:focus {
 .pill-uncategorized {
   background: var(--pill-uncat-bg);
   color: var(--pill-uncat-text);
+}
+
+.pill-type-savings {
+  background: var(--pill-savings-bg);
+  color: var(--pill-savings-text);
+}
+
+.pill-type-income {
+  background: var(--pill-income-bg);
+  color: var(--pill-income-text);
+}
+
+.pill-type-expense {
+  background: var(--pill-expense-bg);
+  color: var(--pill-expense-text);
+}
+
+.pill-type-transfer {
+  background: var(--pill-transfer-bg);
+  color: var(--pill-transfer-text);
 }
 
 .modal {

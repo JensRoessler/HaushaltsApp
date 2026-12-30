@@ -21,7 +21,7 @@ CATEGORIES_PATH = BASE_DIR / "config" / "categories.json"
 
 class TransactionPatch(BaseModel):
     category: Optional[str] = None
-    tx_type: Optional[Literal["income", "expense", "transfer"]] = None
+    tx_type: Optional[Literal["income", "expense", "transfer", "savings"]] = None
 
 
 class RuleBase(BaseModel):
@@ -31,7 +31,7 @@ class RuleBase(BaseModel):
     match_type: Literal["exact", "contains", "regex"]
     pattern: str
     target_category: str
-    target_tx_type: Literal["income", "expense", "transfer"]
+    target_tx_type: Literal["income", "expense", "transfer", "savings"]
     active: int = Field(default=1, ge=0, le=1)
 
 
@@ -47,7 +47,7 @@ class RuleUpdate(BaseModel):
     match_type: Optional[Literal["exact", "contains", "regex"]] = None
     pattern: Optional[str] = None
     target_category: Optional[str] = None
-    target_tx_type: Optional[Literal["income", "expense", "transfer"]] = None
+    target_tx_type: Optional[Literal["income", "expense", "transfer", "savings"]] = None
     active: Optional[int] = Field(default=None, ge=0, le=1)
 
 
@@ -56,7 +56,7 @@ class RulePreviewRequest(BaseModel):
     match_type: Literal["exact", "contains", "regex"]
     pattern: str
     target_category: str = "Vorschau"
-    target_tx_type: Literal["income", "expense", "transfer"] = "expense"
+    target_tx_type: Literal["income", "expense", "transfer", "savings"] = "expense"
 
 
 class RuleApplyRequest(BaseModel):
@@ -433,8 +433,10 @@ def get_analytics(
 
     income_by_cat: Dict[str, int] = defaultdict(int)
     expense_by_cat: Dict[str, int] = defaultdict(int)
+    savings_by_cat: Dict[str, int] = defaultdict(int)
     total_income_cents = 0
     total_expense_cents = 0
+    total_savings_cents = 0
     uncategorized_count = 0
 
     for row in rows:
@@ -452,6 +454,10 @@ def get_analytics(
             expense_val = -amount_cents
             total_expense_cents += expense_val
             expense_by_cat[cat] += expense_val
+        elif tx_type == "savings":
+            savings_val = -amount_cents
+            total_savings_cents += savings_val
+            savings_by_cat[cat] += savings_val
 
     pie_expenses = [
         {"name": cat, "value_cents": val}
@@ -462,35 +468,45 @@ def get_analytics(
     # Sankey-Daten mit Präfix-Schutz gegen Zyklen bei gleichnamigen Kategorien
     sankey_nodes: List[Dict[str, str]] = []
     sankey_links: List[Dict[str, Any]] = []
+    seen_node_ids: set[str] = set()
+
+    def _add_sankey_node(node_id: str, display_name: str) -> None:
+        if node_id not in seen_node_ids:
+            seen_node_ids.add(node_id)
+            sankey_nodes.append({"name": node_id, "display_name": display_name})
 
     positive_incomes = [(cat, val) for cat, val in income_by_cat.items() if val > 0]
     positive_expenses = [(cat, val) for cat, val in expense_by_cat.items() if val > 0]
+    positive_savings = [(cat, val) for cat, val in savings_by_cat.items() if val > 0]
 
     total_in = sum(val for _, val in positive_incomes)
-    total_out = sum(val for _, val in positive_expenses)
+    total_out = sum(val for _, val in positive_expenses) + sum(val for _, val in positive_savings)
 
     if total_in > 0 or total_out > 0:
-        sankey_nodes.append({"name": "budget", "display_name": "Gesamtbudget"})
+        _add_sankey_node("budget", "Gesamtbudget")
 
         for cat, val in sorted(positive_incomes, key=lambda x: x[1], reverse=True):
             node_id = f"in:{cat}"
-            sankey_nodes.append({"name": node_id, "display_name": cat})
+            _add_sankey_node(node_id, cat)
             sankey_links.append({"source": node_id, "target": "budget", "value_cents": val})
 
         for cat, val in sorted(positive_expenses, key=lambda x: x[1], reverse=True):
             node_id = f"out:{cat}"
-            sankey_nodes.append({"name": node_id, "display_name": cat})
+            _add_sankey_node(node_id, cat)
+            sankey_links.append({"source": "budget", "target": node_id, "value_cents": val})
+
+        for cat, val in sorted(positive_savings, key=lambda x: x[1], reverse=True):
+            node_id = f"out:{cat}"
+            _add_sankey_node(node_id, cat)
             sankey_links.append({"source": "budget", "target": node_id, "value_cents": val})
 
         if total_in > total_out:
-            sankey_nodes.append({"name": "out:Ersparnis", "display_name": "Ersparnis"})
+            _add_sankey_node("out:Ersparnis", "Ersparnis")
             sankey_links.append(
                 {"source": "budget", "target": "out:Ersparnis", "value_cents": total_in - total_out}
             )
         elif total_out > total_in:
-            sankey_nodes.append(
-                {"name": "in:Rücklagen / Defizit", "display_name": "Rücklagen / Defizit"}
-            )
+            _add_sankey_node("in:Rücklagen / Defizit", "Rücklagen / Defizit")
             sankey_links.append(
                 {
                     "source": "in:Rücklagen / Defizit",
@@ -503,7 +519,9 @@ def get_analytics(
         "kpis": {
             "income_cents": total_income_cents,
             "expense_cents": total_expense_cents,
-            "balance_cents": total_income_cents - total_expense_cents,
+            "savings_cents": total_savings_cents,
+            # Freier Überschuss nach Abzug von Konsumausgaben und Sparraten
+            "balance_cents": total_income_cents - total_expense_cents - total_savings_cents,
             "uncategorized_count": uncategorized_count,
         },
         "pie_expenses": pie_expenses,
