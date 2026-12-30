@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app.account_flow import compute_account_flow
 from app.db import BASE_DIR, DEFAULT_DB_PATH, get_connection, init_db
 from app.normalizer import DEFAULT_PROFILES_PATH, import_csv_bytes
 from app.rules_engine import apply_rules, preview_rule, validate_rule_spec
@@ -572,3 +573,13 @@ def get_analytics(
             "links": sankey_links,
         },
     }
+
+
+@app.get("/api/accounts/flow")
+def get_account_flow(
+    request: Request,
+    date_from: Optional[str] = Query(default=None, alias="from"),
+    date_to: Optional[str] = Query(default=None, alias="to"),
+) -> Dict[str, Any]:
+    db_path = _get_db_path(request)
+    return compute_account_flow(db_path=db_path, date_from=date_from, date_to=date_to)

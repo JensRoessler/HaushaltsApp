@@ -74,8 +74,10 @@
   // --- Charts ---
   let pieChart = null;
   let sankeyChart = null;
+  let accountFlowChart = null;
   let lastPieItems = [];
   let lastSankeyData = { nodes: [], links: [] };
+  let lastAccountFlowData = { accounts: [], nodes: [], edges: [], unpaired_transfers: [] };
 
   function ensureCharts() {
     if (typeof echarts === "undefined") return;
@@ -85,11 +87,16 @@
     if (!sankeyChart) {
       sankeyChart = echarts.init(document.getElementById("chart-sankey"));
     }
+    if (!accountFlowChart) {
+      const flowDom = document.getElementById("chart-account-flow");
+      if (flowDom) accountFlowChart = echarts.init(flowDom);
+    }
   }
 
   function resizeCharts() {
     if (pieChart) pieChart.resize();
     if (sankeyChart) sankeyChart.resize();
+    if (accountFlowChart) accountFlowChart.resize();
   }
 
   window.addEventListener("resize", resizeCharts);
@@ -101,6 +108,7 @@
       applyTheme(next);
       renderPieChart(lastPieItems);
       renderSankeyChart(lastSankeyData);
+      renderAccountFlowChart(lastAccountFlowData);
     });
   }
 
@@ -119,6 +127,9 @@
     });
     if (tabName === "dashboard") {
       loadAnalytics();
+      setTimeout(resizeCharts, 50);
+    } else if (tabName === "accounts") {
+      loadAccountFlow();
       setTimeout(resizeCharts, 50);
     } else if (tabName === "import") {
       loadUncategorized();
@@ -394,6 +405,268 @@
     document.getElementById("filter-to").value = "";
     loadAnalytics();
   });
+
+  // --- Tab 2: Kontenfluss (PV-Schema) ---
+  async function loadAccountFlow() {
+    const fromVal = document.getElementById("filter-from").value;
+    const toVal = document.getElementById("filter-to").value;
+    const params = new URLSearchParams();
+    if (fromVal) params.set("from", fromVal);
+    if (toVal) params.set("to", toVal);
+
+    const periodEl = document.getElementById("account-flow-period");
+    if (periodEl) {
+      if (fromVal || toVal) {
+        periodEl.textContent = `Zeitraum: ${fromVal || "Anfang"} bis ${toVal || "Heute"} (Filter über Dashboard)`;
+      } else {
+        periodEl.textContent = "Zeitraum: Alle Buchungen (Filter über Dashboard)";
+      }
+    }
+
+    try {
+      const qs = params.toString();
+      const data = await apiJson(`/api/accounts/flow${qs ? `?${qs}` : ""}`);
+      lastAccountFlowData = data;
+      renderAccountFlowChart(data);
+      renderAccountCards(data.accounts || []);
+      renderUnpairedTransfers(data.unpaired_transfers || []);
+    } catch (err) {
+      showToast(`Kontenfluss-Fehler: ${err.message}`, true);
+    }
+  }
+
+  function renderAccountFlowChart(flowData) {
+    lastAccountFlowData = flowData || { accounts: [], nodes: [], edges: [], unpaired_transfers: [] };
+    ensureCharts();
+    const chartDom = document.getElementById("chart-account-flow");
+    const emptyDom = document.getElementById("chart-account-flow-empty");
+    if (!chartDom || !emptyDom) return;
+
+    const nodes = lastAccountFlowData.nodes || [];
+    const edges = lastAccountFlowData.edges || [];
+
+    if (nodes.length === 0 || edges.length === 0) {
+      chartDom.classList.add("hidden");
+      emptyDom.classList.remove("hidden");
+      if (accountFlowChart) accountFlowChart.clear();
+      return;
+    }
+
+    chartDom.classList.remove("hidden");
+    emptyDom.classList.add("hidden");
+    if (!accountFlowChart) return;
+
+    const dark = isDarkTheme();
+    const textColor = dark ? "#e2e8f0" : "#1e293b";
+    const cardBg = dark ? "#1e293b" : "#ffffff";
+    const borderCol = dark ? "#475569" : "#cbd5e1";
+
+    const kindColors = {
+      income: dark ? "#4ade80" : "#16a34a",
+      expense: dark ? "#f87171" : "#dc2626",
+      savings: dark ? "#38bdf8" : "#0284c7",
+      transfer: dark ? "#94a3b8" : "#64748b",
+    };
+
+    // PV-Schema Layout-Koordinaten berechnen
+    const coords = {};
+    const accountNodes = nodes.filter((n) => n.node_type === "account");
+    const rightExternalNodes = nodes.filter(
+      (n) => n.node_type === "external" && n.id !== "ext:income"
+    );
+
+    if (nodes.some((n) => n.id === "ext:income")) {
+      coords["ext:income"] = { x: 90, y: 220 };
+    }
+
+    if (accountNodes.length > 0) {
+      const primary =
+        accountNodes.find((n) => n.label.toLowerCase() === "girokonto") || accountNodes[0];
+      coords[primary.id] = { x: 340, y: 220 };
+      const secondary = accountNodes.filter((n) => n.id !== primary.id);
+      const spacing = 115;
+      const startY = 220 - ((secondary.length - 1) * spacing) / 2;
+      secondary.forEach((n, idx) => {
+        coords[n.id] = { x: 610, y: startY + idx * spacing };
+      });
+    }
+
+    if (rightExternalNodes.length > 0) {
+      const spacing = 115;
+      const startY = 220 - ((rightExternalNodes.length - 1) * spacing) / 2;
+      rightExternalNodes.forEach((n, idx) => {
+        coords[n.id] = { x: 880, y: startY + idx * spacing };
+      });
+    }
+
+    const nodeLabels = {};
+    nodes.forEach((n) => {
+      nodeLabels[n.id] = n.label;
+    });
+
+    const edgeSet = new Set(edges.map((e) => `${e.source}->${e.target}`));
+
+    const graphNodes = nodes.map((n) => {
+      const pos = coords[n.id] || { x: 480, y: 220 };
+      const isAccount = n.node_type === "account";
+      return {
+        name: n.id,
+        x: pos.x,
+        y: pos.y,
+        symbol: "roundRect",
+        symbolSize: isAccount ? [138, 46] : [142, 40],
+        itemStyle: {
+          color: isAccount ? (dark ? "#0f172a" : "#eff6ff") : cardBg,
+          borderColor: isAccount ? (dark ? "#3b82f6" : "#2563eb") : borderCol,
+          borderWidth: isAccount ? 2 : 1.5,
+        },
+        label: {
+          show: true,
+          color: textColor,
+          fontWeight: isAccount ? "bold" : "normal",
+          fontSize: 12,
+          formatter: () => n.label,
+        },
+      };
+    });
+
+    const graphLinks = edges.map((e) => {
+      const hasReverse = edgeSet.has(`${e.target}->${e.source}`);
+      const isAccountPair = e.source.startsWith("acc:") && e.target.startsWith("acc:");
+      const color = kindColors[e.kind] || kindColors.transfer;
+      const width = Math.max(2, Math.min(8, 2 + Math.log10(Math.max(1, e.value_cents / 100))));
+      return {
+        source: e.source,
+        target: e.target,
+        value: e.value_cents,
+        kind: e.kind,
+        paired: e.paired,
+        tx_count: e.tx_count,
+        lineStyle: {
+          color,
+          width,
+          type: e.paired ? "solid" : "dashed",
+          curveness: hasReverse ? 0.2 : isAccountPair ? 0.15 : 0.08,
+          opacity: 0.9,
+        },
+        label: {
+          show: true,
+          formatter: formatCents(e.value_cents),
+          fontSize: 11,
+          fontWeight: "bold",
+          color: textColor,
+          backgroundColor: dark ? "rgba(15, 23, 42, 0.82)" : "rgba(255, 255, 255, 0.88)",
+          padding: [2, 6],
+          borderRadius: 4,
+        },
+      };
+    });
+
+    accountFlowChart.setOption(
+      {
+        tooltip: {
+          trigger: "item",
+          backgroundColor: dark ? "#0f172a" : "#ffffff",
+          borderColor: borderCol,
+          textStyle: { color: textColor },
+          formatter: (params) => {
+            if (params.dataType === "edge") {
+              const d = params.data;
+              const src = nodeLabels[d.source] || d.source;
+              const tgt = nodeLabels[d.target] || d.target;
+              const status = d.paired ? "gepaart" : "ungepaart";
+              return `${src} → ${tgt}<br/><strong>${formatCents(d.value)}</strong> (${d.kind}, ${status}, ${d.tx_count} Buchung(en))`;
+            }
+            return nodeLabels[params.name] || params.name;
+          },
+        },
+        series: [
+          {
+            type: "graph",
+            layout: "none",
+            roam: true,
+            edgeSymbol: ["none", "arrow"],
+            edgeSymbolSize: [4, 11],
+            emphasis: { focus: "adjacency" },
+            data: graphNodes,
+            links: graphLinks,
+          },
+        ],
+      },
+      true
+    );
+    accountFlowChart.resize();
+  }
+
+  function renderAccountCards(accounts) {
+    const grid = document.getElementById("account-cards-grid");
+    if (!grid) return;
+    grid.replaceChildren();
+
+    accounts.forEach((acc) => {
+      const card = el("div", "card account-card");
+      const title = el("div", "account-card-title");
+      title.appendChild(el("span", null, acc.account_name));
+      title.appendChild(el("span", "hint", `${acc.tx_count} Buchung(en)`));
+      card.appendChild(title);
+
+      const metrics = el("div", "account-metrics");
+
+      const inBox = document.createElement("div");
+      inBox.appendChild(el("div", "account-metric-label", "Eingänge"));
+      inBox.appendChild(el("div", "account-metric-value text-income", formatCents(acc.inflow_cents)));
+      metrics.appendChild(inBox);
+
+      const outBox = document.createElement("div");
+      outBox.appendChild(el("div", "account-metric-label", "Abflüsse"));
+      outBox.appendChild(el("div", "account-metric-value text-expense", formatCents(acc.outflow_cents)));
+      metrics.appendChild(outBox);
+
+      const netBox = document.createElement("div");
+      netBox.appendChild(el("div", "account-metric-label", "Netto"));
+      const netCls = acc.net_cents > 0 ? "text-income" : acc.net_cents < 0 ? "text-expense" : "";
+      netBox.appendChild(el("div", `account-metric-value ${netCls}`, formatCents(acc.net_cents)));
+      metrics.appendChild(netBox);
+
+      card.appendChild(metrics);
+      grid.appendChild(card);
+    });
+  }
+
+  function renderUnpairedTransfers(items) {
+    const tbody = document.getElementById("unpaired-tbody");
+    const emptyEl = document.getElementById("unpaired-empty");
+    const countEl = document.getElementById("unpaired-count");
+    if (!tbody || !emptyEl) return;
+
+    tbody.replaceChildren();
+    if (countEl) countEl.textContent = `${items.length} offen`;
+
+    if (items.length === 0) {
+      emptyEl.classList.remove("hidden");
+      return;
+    }
+    emptyEl.classList.add("hidden");
+
+    items.forEach((tx) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", null, tx.booking_date));
+      tr.appendChild(el("td", null, tx.account_name));
+      tr.appendChild(el("td", null, tx.counterparty || "—"));
+      tr.appendChild(el("td", null, tx.purpose || "—"));
+      tr.appendChild(
+        el(
+          "td",
+          `num ${tx.amount_cents >= 0 ? "text-income" : "text-expense"}`,
+          formatCents(tx.amount_cents)
+        )
+      );
+      const typeTd = document.createElement("td");
+      typeTd.appendChild(createTxTypeBadge(tx.tx_type));
+      tr.appendChild(typeTd);
+      tbody.appendChild(tr);
+    });
+  }
 
   // --- Tab 2: CSV Import & Uncategorized Cleanup ---
   const dropZone = document.getElementById("drop-zone");

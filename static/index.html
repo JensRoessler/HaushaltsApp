@@ -15,6 +15,7 @@
       </div>
       <nav class="tabs" role="tablist" aria-label="Hauptnavigation">
         <button class="tab-btn active" data-tab="dashboard" role="tab" aria-selected="true">Dashboard</button>
+        <button class="tab-btn" data-tab="accounts" role="tab" aria-selected="false">Kontenfluss</button>
         <button class="tab-btn" data-tab="import" role="tab" aria-selected="false">
           Import &amp; Aufräumen
           <span id="uncategorized-badge" class="badge hidden">0</span>
@@ -97,7 +98,53 @@
       </div>
     </section>
 
-    <!-- Tab 2: Import & Aufräumen -->
+    <!-- Tab 2: Kontenfluss (PV-Schema) -->
+    <section id="tab-accounts" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Kontenfluss (PV-Schema)</h2>
+            <span id="account-flow-period" class="hint">Zeitraum: Alle Buchungen (Filter über Dashboard)</span>
+          </div>
+          <div class="flow-legend">
+            <span class="legend-item"><span class="legend-dot dot-income"></span>Einnahmen</span>
+            <span class="legend-item"><span class="legend-dot dot-expense"></span>Ausgaben</span>
+            <span class="legend-item"><span class="legend-dot dot-savings"></span>Sparen</span>
+            <span class="legend-item"><span class="legend-dot dot-transfer"></span>Umbuchung</span>
+            <span class="legend-item"><span class="legend-dash"></span>Ungepaart</span>
+          </div>
+        </div>
+        <div id="chart-account-flow" class="chart-box chart-box-tall"></div>
+        <div id="chart-account-flow-empty" class="empty-state hidden">Keine Kontenbewegungen im gewählten Zeitraum.</div>
+      </div>
+
+      <div id="account-cards-grid" class="account-cards-grid"></div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Ungepaarte Umbuchungen</h2>
+          <span id="unpaired-count" class="hint">0 offen</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Datum</th>
+                <th>Konto</th>
+                <th>Empfänger</th>
+                <th>Verwendungszweck</th>
+                <th class="num">Betrag</th>
+                <th>Typ</th>
+              </tr>
+            </thead>
+            <tbody id="unpaired-tbody"></tbody>
+          </table>
+          <div id="unpaired-empty" class="empty-state hidden">Alle Umbuchungen und Sparraten sind gepaart.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 3: Import & Aufräumen -->
     <section id="tab-import" class="tab-panel">
       <div class="card">
         <h2>CSV-Kontoauszug importieren</h2>
