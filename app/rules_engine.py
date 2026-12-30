@@ -142,9 +142,9 @@ def apply_rules(
         ]
 
         if only_uncategorized:
-            tx_query = "SELECT * FROM transactions WHERE category_source = 'uncategorized'"
+            tx_query = "SELECT * FROM transactions WHERE COALESCE(category_source, 'uncategorized') = 'uncategorized'"
         elif not overwrite_manual:
-            tx_query = "SELECT * FROM transactions WHERE category_source != 'manual'"
+            tx_query = "SELECT * FROM transactions WHERE COALESCE(category_source, '') != 'manual'"
         else:
             tx_query = "SELECT * FROM transactions"
 
@@ -152,6 +152,10 @@ def apply_rules(
 
         for tx in tx_rows:
             processed += 1
+            if not overwrite_manual and tx.get("category_source") == "manual":
+                unchanged += 1
+                continue
+
             matched_rule: dict[str, Any] | None = None
             for rule in rules:
                 if matches_rule(tx, rule):
@@ -181,6 +185,9 @@ def apply_rules(
                     )
                     categorized += 1
             else:
+                if tx.get("category_source") == "manual":
+                    unchanged += 1
+                    continue
                 if tx["category_source"] != "uncategorized":
                     default_type = "income" if tx["amount_cents"] > 0 else "expense"
                     conn.execute(

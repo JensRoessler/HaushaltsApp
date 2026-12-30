@@ -684,12 +684,24 @@
   document.getElementById("btn-new-rule").addEventListener("click", openEmptyRuleModal);
 
   document.getElementById("btn-apply-all-rules").addEventListener("click", async () => {
+    const overwriteEl = document.getElementById("apply-overwrite-manual");
+    const overwriteManual = Boolean(overwriteEl && overwriteEl.checked);
+    if (
+      overwriteManual &&
+      !window.confirm(
+        "Warnung: Manuell kategorisierte Buchungen werden durch passende Regeln überschrieben. Wirklich fortfahren?"
+      )
+    ) {
+      return;
+    }
+
     try {
       const res = await apiJson("/api/rules/apply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ only_uncategorized: false, overwrite_manual: false }),
+        body: JSON.stringify({ only_uncategorized: false, overwrite_manual: overwriteManual }),
       });
+      if (overwriteEl) overwriteEl.checked = false;
       showToast(
         `Regeln angewendet: ${res.categorized} kategorisiert, ${res.reset_to_uncategorized} zurückgesetzt.`
       );

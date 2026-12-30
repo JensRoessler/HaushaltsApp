@@ -213,6 +213,18 @@ class TestSavingsTxType(unittest.TestCase):
         self.assertEqual(kinder_tx["category"], "Sparen Kinder")
         self.assertEqual(kinder_tx["category_source"], "manual")
 
+        # Selbst bei overwrite_manual=True darf eine nicht-gematchte manuelle Buchung nie auf uncategorized zurückgesetzt werden
+        reapply_force = self.client.post(
+            "/api/rules/apply",
+            json={"only_uncategorized": False, "overwrite_manual": True},
+        )
+        self.assertEqual(reapply_force.status_code, 200)
+        txs_after_force = self.client.get("/api/transactions").json()["transactions"]
+        kinder_tx_force = next(t for t in txs_after_force if t["counterparty"] == "Rücklage Kinder")
+        self.assertEqual(kinder_tx_force["tx_type"], "savings")
+        self.assertEqual(kinder_tx_force["category"], "Sparen Kinder")
+        self.assertEqual(kinder_tx_force["category_source"], "manual")
+
         # 3. Analytics & Sankey prüfen
         analytics = self.client.get("/api/analytics").json()
         kpis = analytics["kpis"]
