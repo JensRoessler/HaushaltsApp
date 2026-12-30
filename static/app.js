@@ -314,7 +314,7 @@
         {
           type: "sankey",
           emphasis: { focus: "adjacency" },
-          nodeAlign: "justify",
+          nodeAlign: "left",
           layoutIterations: 32,
           data: nodes.map((n) => ({ name: n.name })),
           links: links.map((l) => ({
