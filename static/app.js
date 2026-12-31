@@ -72,12 +72,108 @@
   applyTheme(savedTheme || (prefersDark ? "dark" : "light"));
 
   // --- Charts ---
+  const FLOW_POSITIONS_STORAGE_KEY = "haushaltsbuch_account_flow_positions";
   let pieChart = null;
   let sankeyChart = null;
   let accountFlowChart = null;
   let lastPieItems = [];
   let lastSankeyData = { nodes: [], links: [] };
   let lastAccountFlowData = { accounts: [], nodes: [], edges: [], unpaired_transfers: [] };
+  let currentGraphNodes = [];
+  let accountFlowDragBound = false;
+
+  function loadSavedFlowPositions() {
+    try {
+      const raw = localStorage.getItem(FLOW_POSITIONS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveFlowPositions(positions) {
+    try {
+      localStorage.setItem(FLOW_POSITIONS_STORAGE_KEY, JSON.stringify(positions));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  function bindAccountFlowDrag(chart) {
+    if (!chart || accountFlowDragBound) return;
+    accountFlowDragBound = true;
+
+    let draggingNodeId = null;
+    let dragStartPixel = null;
+    let dragStartCoord = null;
+    let didMove = false;
+    const savedPositions = loadSavedFlowPositions();
+
+    chart.on("mousedown", (params) => {
+      if (params.dataType !== "node" || !params.name) return;
+      const node = currentGraphNodes.find((n) => n.name === params.name);
+      if (!node) return;
+      const zrEvt = params.event && params.event.event ? params.event : params.event;
+      const offsetX = zrEvt && typeof zrEvt.offsetX === "number" ? zrEvt.offsetX : 0;
+      const offsetY = zrEvt && typeof zrEvt.offsetY === "number" ? zrEvt.offsetY : 0;
+      draggingNodeId = params.name;
+      dragStartPixel = [offsetX, offsetY];
+      dragStartCoord = [node.x, node.y];
+      didMove = false;
+      chart.setOption({ series: [{ roam: false }] });
+    });
+
+    const zr = chart.getZr();
+    zr.on("mousemove", (evt) => {
+      if (!draggingNodeId || !dragStartPixel || !dragStartCoord) return;
+      const node = currentGraphNodes.find((n) => n.name === draggingNodeId);
+      if (!node) return;
+
+      const curPixel = [evt.offsetX, evt.offsetY];
+      let dx = curPixel[0] - dragStartPixel[0];
+      let dy = curPixel[1] - dragStartPixel[1];
+
+      try {
+        const p0 = chart.convertFromPixel({ seriesIndex: 0 }, dragStartPixel);
+        const p1 = chart.convertFromPixel({ seriesIndex: 0 }, curPixel);
+        if (
+          Array.isArray(p0) &&
+          Array.isArray(p1) &&
+          Number.isFinite(p0[0]) &&
+          Number.isFinite(p0[1]) &&
+          Number.isFinite(p1[0]) &&
+          Number.isFinite(p1[1])
+        ) {
+          dx = p1[0] - p0[0];
+          dy = p1[1] - p0[1];
+        }
+      } catch {
+        // fallback to raw pixel delta
+      }
+
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) didMove = true;
+      node.x = Math.round(dragStartCoord[0] + dx);
+      node.y = Math.round(dragStartCoord[1] + dy);
+      savedPositions[draggingNodeId] = { x: node.x, y: node.y };
+      chart.setOption({ series: [{ data: currentGraphNodes }] });
+    });
+
+    const endDrag = () => {
+      if (!draggingNodeId) return;
+      if (didMove) {
+        const merged = { ...loadSavedFlowPositions(), ...savedPositions };
+        saveFlowPositions(merged);
+      }
+      draggingNodeId = null;
+      dragStartPixel = null;
+      dragStartCoord = null;
+      chart.setOption({ series: [{ roam: true }] });
+    };
+
+    zr.on("mouseup", endDrag);
+    zr.on("globalout", endDrag);
+  }
 
   function ensureCharts() {
     if (typeof echarts === "undefined") return;
@@ -89,7 +185,10 @@
     }
     if (!accountFlowChart) {
       const flowDom = document.getElementById("chart-account-flow");
-      if (flowDom) accountFlowChart = echarts.init(flowDom);
+      if (flowDom) {
+        accountFlowChart = echarts.init(flowDom);
+        bindAccountFlowDrag(accountFlowChart);
+      }
     }
   }
 
@@ -468,34 +567,41 @@
       transfer: dark ? "#94a3b8" : "#64748b",
     };
 
-    // PV-Schema Layout-Koordinaten berechnen
+    // PV-Schema Layout-Koordinaten berechnen (überlappungsfrei)
     const coords = {};
     const accountNodes = nodes.filter((n) => n.node_type === "account");
     const rightExternalNodes = nodes.filter(
       (n) => n.node_type === "external" && n.id !== "ext:income"
     );
 
+    const primaryAccount =
+      accountNodes.find((n) => n.label.toLowerCase() === "girokonto") || accountNodes[0];
+    const secondaryAccounts = primaryAccount
+      ? accountNodes.filter((n) => n.id !== primaryAccount.id)
+      : [];
+
+    const rowSpacing = 125;
+    const maxRows = Math.max(1, secondaryAccounts.length, rightExternalNodes.length);
+    const canvasHeight = Math.max(480, maxRows * rowSpacing + 90);
+    chartDom.style.height = `${canvasHeight}px`;
+    const centerY = Math.round(canvasHeight / 2);
+
     if (nodes.some((n) => n.id === "ext:income")) {
-      coords["ext:income"] = { x: 90, y: 220 };
+      coords["ext:income"] = { x: 80, y: centerY };
     }
 
-    if (accountNodes.length > 0) {
-      const primary =
-        accountNodes.find((n) => n.label.toLowerCase() === "girokonto") || accountNodes[0];
-      coords[primary.id] = { x: 340, y: 220 };
-      const secondary = accountNodes.filter((n) => n.id !== primary.id);
-      const spacing = 115;
-      const startY = 220 - ((secondary.length - 1) * spacing) / 2;
-      secondary.forEach((n, idx) => {
-        coords[n.id] = { x: 610, y: startY + idx * spacing };
+    if (primaryAccount) {
+      coords[primaryAccount.id] = { x: 340, y: centerY };
+      const startY = centerY - ((secondaryAccounts.length - 1) * rowSpacing) / 2;
+      secondaryAccounts.forEach((n, idx) => {
+        coords[n.id] = { x: 620, y: Math.round(startY + idx * rowSpacing) };
       });
     }
 
     if (rightExternalNodes.length > 0) {
-      const spacing = 115;
-      const startY = 220 - ((rightExternalNodes.length - 1) * spacing) / 2;
+      const startY = centerY - ((rightExternalNodes.length - 1) * rowSpacing) / 2;
       rightExternalNodes.forEach((n, idx) => {
-        coords[n.id] = { x: 880, y: startY + idx * spacing };
+        coords[n.id] = { x: 900, y: Math.round(startY + idx * rowSpacing) };
       });
     }
 
@@ -504,15 +610,28 @@
       nodeLabels[n.id] = n.label;
     });
 
+    const savedPositions = loadSavedFlowPositions();
     const edgeSet = new Set(edges.map((e) => `${e.source}->${e.target}`));
+    const pairCounts = {};
+    edges.forEach((e) => {
+      const key = `${e.source}->${e.target}`;
+      pairCounts[key] = (pairCounts[key] || 0) + 1;
+    });
+    const pairSeen = {};
 
     const graphNodes = nodes.map((n) => {
-      const pos = coords[n.id] || { x: 480, y: 220 };
+      const defaultPos = coords[n.id] || { x: 480, y: centerY };
+      const savedPos = savedPositions[n.id];
+      const pos =
+        savedPos && Number.isFinite(savedPos.x) && Number.isFinite(savedPos.y)
+          ? savedPos
+          : defaultPos;
       const isAccount = n.node_type === "account";
       return {
         name: n.id,
         x: pos.x,
         y: pos.y,
+        cursor: "grab",
         symbol: "roundRect",
         symbolSize: isAccount ? [138, 46] : [142, 40],
         itemStyle: {
@@ -530,9 +649,22 @@
       };
     });
 
+    currentGraphNodes = graphNodes;
+
     const graphLinks = edges.map((e) => {
+      const pairKey = `${e.source}->${e.target}`;
+      const sameDirCount = pairCounts[pairKey] || 1;
+      const sameDirIdx = pairSeen[pairKey] || 0;
+      pairSeen[pairKey] = sameDirIdx + 1;
+
       const hasReverse = edgeSet.has(`${e.target}->${e.source}`);
       const isAccountPair = e.source.startsWith("acc:") && e.target.startsWith("acc:");
+      const baseCurve = hasReverse ? 0.2 : isAccountPair ? 0.14 : 0.06;
+      const curveness =
+        sameDirCount > 1
+          ? Number((baseCurve + (sameDirIdx - (sameDirCount - 1) / 2) * 0.14).toFixed(2))
+          : baseCurve;
+
       const color = kindColors[e.kind] || kindColors.transfer;
       const width = Math.max(2, Math.min(8, 2 + Math.log10(Math.max(1, e.value_cents / 100))));
       return {
@@ -547,7 +679,7 @@
           color,
           width,
           type: e.paired ? "solid" : "dashed",
-          curveness: hasReverse ? 0.2 : isAccountPair ? 0.15 : 0.08,
+          curveness,
           opacity: 0.9,
         },
         label: {
@@ -587,6 +719,11 @@
             type: "graph",
             layout: "none",
             roam: true,
+            animation: false,
+            left: 70,
+            right: 70,
+            top: 45,
+            bottom: 45,
             edgeSymbol: ["none", "arrow"],
             edgeSymbolSize: [4, 11],
             emphasis: { focus: "adjacency" },
@@ -770,6 +907,19 @@
 
   function closeAccountModal() {
     accountModal.classList.add("hidden");
+  }
+
+  const resetFlowLayoutBtn = document.getElementById("btn-reset-flow-layout");
+  if (resetFlowLayoutBtn) {
+    resetFlowLayoutBtn.addEventListener("click", () => {
+      try {
+        localStorage.removeItem(FLOW_POSITIONS_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+      renderAccountFlowChart(lastAccountFlowData);
+      showToast("Knoten-Positionen zurückgesetzt.");
+    });
   }
 
   document.getElementById("btn-manage-accounts").addEventListener("click", () => openAccountModal());
