@@ -695,6 +695,7 @@
     document.getElementById("acc-reg-name").value = prefill.name || "";
     document.getElementById("acc-reg-type").value = prefill.account_type || "checking";
     document.getElementById("acc-reg-iban").value = prefill.iban || "";
+    document.getElementById("acc-reg-parent").value = prefill.parent_account || "";
     document.getElementById("acc-reg-notes").value = prefill.notes || "";
     document.getElementById("acc-reg-external").checked = Boolean(prefill.is_external_tracked);
   }
@@ -704,6 +705,15 @@
       const data = await apiJson("/api/accounts");
       const accounts = data.accounts || [];
       const tbody = document.getElementById("accounts-registry-tbody");
+      const parentDl = document.getElementById("parent-accounts-datalist");
+      if (parentDl) {
+        parentDl.replaceChildren();
+        accounts.forEach((acc) => {
+          const opt = document.createElement("option");
+          opt.value = acc.name;
+          parentDl.appendChild(opt);
+        });
+      }
       if (!tbody) return;
       tbody.replaceChildren();
 
@@ -713,6 +723,9 @@
         nameTd.appendChild(el("span", null, acc.name));
         if (!acc.registered) {
           nameTd.appendChild(el("span", "sub-cell", " (nur CSV)"));
+        }
+        if (acc.parent_account) {
+          nameTd.appendChild(el("div", "sub-cell", `Alias → ${acc.parent_account}`));
         }
         tr.appendChild(nameTd);
         tr.appendChild(el("td", null, acc.account_type));
@@ -772,6 +785,7 @@
       name: document.getElementById("acc-reg-name").value.trim(),
       account_type: document.getElementById("acc-reg-type").value,
       iban: document.getElementById("acc-reg-iban").value.trim() || null,
+      parent_account: document.getElementById("acc-reg-parent").value.trim() || null,
       notes: document.getElementById("acc-reg-notes").value.trim() || null,
       is_external_tracked: document.getElementById("acc-reg-external").checked ? 1 : 0,
     };

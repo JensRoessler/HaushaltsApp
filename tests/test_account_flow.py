@@ -223,6 +223,62 @@ class TestAccountFlow(unittest.TestCase):
         txs = self.client.get("/api/transactions").json()["transactions"]
         self.assertEqual(len(txs), 3)
 
+    def test_parent_account_alias_merges_stock_and_sales_account(self) -> None:
+        with get_connection(self.db_path) as conn:
+            conn.executemany(
+                """
+                INSERT INTO transactions (
+                    dedup_hash, account_name, booking_date, amount_cents,
+                    counterparty, purpose, category, tx_type, category_source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    ("st1", "Aktien", "2026-12-01", 500000, "Arbeitgeber", "RSU Vesting", "Gehalt (Aktien)", "income", "manual"),
+                    ("st2", "Aktien_Verkauf", "2026-12-10", -150000, "Girokonto", "Aktienverkauf", "Umbuchung", "transfer", "manual"),
+                    ("st3", "Girokonto", "2026-12-11", 150000, "Broker", "Aktienverkauf", "Umbuchung", "transfer", "manual"),
+                ],
+            )
+            conn.commit()
+
+        # Selbst-Referenz wird abgelehnt
+        r_self = self.client.post(
+            "/api/accounts",
+            json={"name": "Aktien", "account_type": "brokerage", "parent_account": "Aktien"},
+        )
+        self.assertEqual(r_self.status_code, 400)
+
+        # Aktien-Hauptkonto und Alias Aktien_Verkauf -> Aktien anlegen
+        self.assertEqual(
+            self.client.post("/api/accounts", json={"name": "Aktien", "account_type": "brokerage"}).status_code,
+            200,
+        )
+        r_alias = self.client.post(
+            "/api/accounts",
+            json={"name": "Aktien_Verkauf", "account_type": "brokerage", "parent_account": "Aktien"},
+        )
+        self.assertEqual(r_alias.status_code, 200)
+        self.assertEqual(r_alias.json()["account"]["parent_account"], "Aktien")
+
+        # Zyklus Aktien -> Aktien_Verkauf -> Aktien wird abgelehnt
+        r_cycle = self.client.post(
+            "/api/accounts",
+            json={"name": "Aktien", "account_type": "brokerage", "parent_account": "Aktien_Verkauf"},
+        )
+        self.assertEqual(r_cycle.status_code, 400)
+
+        # Im Kontenfluss erscheinen nur noch Aktien und Girokonto
+        flow = self.client.get("/api/accounts/flow", params={"from": "2026-12-01", "to": "2026-12-31"}).json()
+        accounts = {a["account_name"]: a for a in flow["accounts"]}
+        self.assertEqual(set(accounts.keys()), {"Aktien", "Girokonto"})
+        self.assertEqual(accounts["Aktien"]["inflow_cents"], 500000)
+        self.assertEqual(accounts["Aktien"]["outflow_cents"], 150000)
+        self.assertEqual(accounts["Aktien"]["net_cents"], 350000)
+        self.assertEqual(accounts["Aktien"]["tx_count"], 2)
+
+        edge_keys = {(e["source"], e["target"], e["kind"], e["value_cents"]) for e in flow["edges"]}
+        self.assertIn(("ext:income", "acc:Aktien", "income", 500000), edge_keys)
+        self.assertIn(("acc:Aktien", "acc:Girokonto", "transfer", 150000), edge_keys)
+
 
 if __name__ == "__main__":
     unittest.main()

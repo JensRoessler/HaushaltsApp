@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS accounts (
     name TEXT NOT NULL UNIQUE,
     account_type TEXT NOT NULL DEFAULT 'checking' CHECK (account_type IN ('checking', 'savings', 'brokerage', 'cash')),
     iban TEXT,
+    parent_account TEXT,
     is_external_tracked INTEGER NOT NULL DEFAULT 0,
     notes TEXT,
     opening_balance_cents INTEGER,
@@ -167,12 +168,21 @@ def _migrate_tx_type_constraints(conn: sqlite3.Connection) -> None:
         conn.execute("PRAGMA foreign_keys = ON;")
 
 
+def _migrate_accounts_columns(conn: sqlite3.Connection) -> None:
+    """Ergänzt optionale Spalten der Tabelle accounts für bestehende Datenbanken."""
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(accounts)").fetchall()}
+    if cols and "parent_account" not in cols:
+        conn.execute("ALTER TABLE accounts ADD COLUMN parent_account TEXT;")
+        conn.commit()
+
+
 def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> Path:
     """Initialisiert das SQLite-Schema (idempotent) und gibt den DB-Pfad zurück."""
     path = Path(db_path)
     with get_connection(path) as conn:
         conn.executescript(SCHEMA_SQL)
         _migrate_tx_type_constraints(conn)
+        _migrate_accounts_columns(conn)
         conn.execute(
             """
             UPDATE transactions
