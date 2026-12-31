@@ -207,9 +207,80 @@
     if (typeof echarts === "undefined") return;
     if (!pieChart) {
       pieChart = echarts.init(document.getElementById("chart-pie"));
+      pieChart.on("click", (params) => {
+        if (!params || params.dataType === "edge") return;
+        const d = params.data || {};
+        const matched = (lastPieItems || []).find((item) => item.name === params.name);
+        const txs = Array.isArray(d.transactions)
+          ? d.transactions
+          : matched && Array.isArray(matched.transactions)
+            ? matched.transactions
+            : [];
+        const valCents = Number.isFinite(d.value_cents)
+          ? d.value_cents
+          : matched
+            ? matched.value_cents
+            : Math.round((Number(params.value) || 0) * 100);
+        openFlowEdgeModal({
+          title: `Ausgaben · ${params.name}`,
+          subtitle: `Summe: ${formatCents(valCents)} · Ausgabe · ${txs.length} Buchung(en)`,
+          value: valCents,
+          kind: "expense",
+          transactions: txs,
+        });
+      });
     }
     if (!sankeyChart) {
       sankeyChart = echarts.init(document.getElementById("chart-sankey"));
+      sankeyChart.on("click", (params) => {
+        if (!params) return;
+        const nodes = (lastSankeyData && lastSankeyData.nodes) || [];
+        const links = (lastSankeyData && lastSankeyData.links) || [];
+        const displayMap = {};
+        nodes.forEach((n) => {
+          displayMap[n.name] = n.display_name || n.name;
+        });
+
+        if (params.dataType === "edge" && params.data) {
+          const d = params.data;
+          const matched = links.find((l) => l.source === d.source && l.target === d.target);
+          const txs = Array.isArray(d.transactions)
+            ? d.transactions
+            : matched && Array.isArray(matched.transactions)
+              ? matched.transactions
+              : [];
+          const valCents = Number.isFinite(d.value_cents)
+            ? d.value_cents
+            : matched
+              ? matched.value_cents
+              : Math.round((Number(d.value) || 0) * 100);
+          const src = displayMap[d.source] || d.source;
+          const tgt = displayMap[d.target] || d.target;
+          openFlowEdgeModal({
+            title: `${src} → ${tgt}`,
+            subtitle: `Summe: ${formatCents(valCents)} · ${txs.length} Buchung(en)`,
+            value: valCents,
+            transactions: txs,
+          });
+        } else if (params.dataType === "node") {
+          const nodeId = params.name || (params.data && params.data.name);
+          const matched = nodes.find((n) => n.name === nodeId);
+          const txs =
+            params.data && Array.isArray(params.data.transactions)
+              ? params.data.transactions
+              : matched && Array.isArray(matched.transactions)
+                ? matched.transactions
+                : [];
+          const valCents = Math.round((Number(params.value) || 0) * 100);
+          const label = displayMap[nodeId] || nodeId;
+          openFlowEdgeModal({
+            title: label,
+            subtitle: `Summe: ${formatCents(valCents)} · ${txs.length} Buchung(en)`,
+            value: valCents,
+            transactions: txs,
+          });
+        }
+      });
     }
     if (!accountFlowChart) {
       const flowDom = document.getElementById("chart-account-flow");
@@ -396,6 +467,8 @@
           data: items.map((d) => ({
             name: d.name,
             value: Number((d.value_cents / 100).toFixed(2)),
+            value_cents: d.value_cents,
+            transactions: d.transactions || [],
           })),
         },
       ],
@@ -454,11 +527,16 @@
           emphasis: { focus: "adjacency" },
           nodeAlign: "left",
           layoutIterations: 32,
-          data: nodes.map((n) => ({ name: n.name })),
+          data: nodes.map((n) => ({
+            name: n.name,
+            transactions: n.transactions || [],
+          })),
           links: links.map((l) => ({
             source: l.source,
             target: l.target,
             value: Number((l.value_cents / 100).toFixed(2)),
+            value_cents: l.value_cents,
+            transactions: l.transactions || [],
           })),
           label: {
             color: textColor,
@@ -1009,8 +1087,9 @@
     const status = edgeData.paired ? "gepaart" : "ungepaart";
     const via = edgeData.mapping_source ? ` · via ${edgeData.mapping_source}` : "";
 
-    titleEl.textContent = `${src} → ${tgt}`;
-    subEl.textContent = `Summe: ${formatCents(edgeData.value)} · ${edgeData.kind} · ${status}${via}`;
+    titleEl.textContent = edgeData.title || `${src} → ${tgt}`;
+    subEl.textContent =
+      edgeData.subtitle || `Summe: ${formatCents(edgeData.value)} · ${edgeData.kind} · ${status}${via}`;
 
     let txs = Array.isArray(edgeData.transactions) ? edgeData.transactions : [];
     if (txs.length === 0 && lastAccountFlowData && Array.isArray(lastAccountFlowData.edges)) {

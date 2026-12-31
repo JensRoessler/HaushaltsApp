@@ -437,16 +437,37 @@ def get_analytics(
     with get_connection(db_path) as conn:
         rows = conn.execute(
             f"""
-            SELECT amount_cents, account_name, category, tx_type, category_source
+            SELECT id, booking_date, account_name, amount_cents,
+                   counterparty, iban, purpose, category, tx_type, category_source
             FROM transactions
             {where_sql}
+            ORDER BY booking_date ASC, id ASC
             """,
             params,
         ).fetchall()
 
+    def _tx_summary(r: Any) -> Dict[str, Any]:
+        return {
+            "id": r["id"],
+            "booking_date": r["booking_date"],
+            "account_name": r["account_name"],
+            "amount_cents": int(r["amount_cents"]),
+            "counterparty": r["counterparty"],
+            "iban": r["iban"],
+            "purpose": r["purpose"],
+            "category": r["category"],
+            "tx_type": r["tx_type"],
+        }
+
     income_by_cat: Dict[str, int] = defaultdict(int)
     expense_by_cat: Dict[str, int] = defaultdict(int)
     savings_by_cat: Dict[str, int] = defaultdict(int)
+    income_txs_by_cat: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    expense_txs_by_cat: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    savings_txs_by_cat: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    stock_income_txs: List[Dict[str, Any]] = []
+    all_savings_txs: List[Dict[str, Any]] = []
+    all_budget_txs: List[Dict[str, Any]] = []
     total_income_cents = 0
     total_stock_income_cents = 0
     total_expense_cents = 0
@@ -457,42 +478,61 @@ def get_analytics(
         amount_cents = int(row["amount_cents"])
         tx_type = row["tx_type"]
         cat = row["category"] or "Unkategorisiert"
+        summary = _tx_summary(row)
 
         if row["category_source"] == "uncategorized":
             uncategorized_count += 1
 
         if tx_type == "income":
             total_income_cents += amount_cents
+            all_budget_txs.append(summary)
             cat_lower = cat.lower()
             acct_lower = (row["account_name"] or "").strip().lower()
             if "aktien" in cat_lower or "rsu" in cat_lower or acct_lower == "aktien_gehalt":
                 total_stock_income_cents += amount_cents
+                stock_income_txs.append(summary)
             else:
                 income_by_cat[cat] += amount_cents
+                income_txs_by_cat[cat].append(summary)
         elif tx_type == "expense":
             expense_val = -amount_cents
             total_expense_cents += expense_val
             expense_by_cat[cat] += expense_val
+            expense_txs_by_cat[cat].append(summary)
+            all_budget_txs.append(summary)
         elif tx_type == "savings":
             savings_val = -amount_cents
             total_savings_cents += savings_val
             savings_by_cat[cat] += savings_val
+            savings_txs_by_cat[cat].append(summary)
+            all_savings_txs.append(summary)
+            all_budget_txs.append(summary)
 
     pie_expenses = [
-        {"name": cat, "value_cents": val}
+        {"name": cat, "value_cents": val, "transactions": expense_txs_by_cat[cat]}
         for cat, val in sorted(expense_by_cat.items(), key=lambda x: x[1], reverse=True)
         if val > 0
     ]
 
     # Sankey-Daten mit Präfix-Schutz gegen Zyklen bei gleichnamigen Kategorien
-    sankey_nodes: List[Dict[str, str]] = []
+    sankey_nodes: List[Dict[str, Any]] = []
     sankey_links: List[Dict[str, Any]] = []
     seen_node_ids: set[str] = set()
 
-    def _add_sankey_node(node_id: str, display_name: str) -> None:
+    def _add_sankey_node(
+        node_id: str,
+        display_name: str,
+        txs: Optional[List[Dict[str, Any]]] = None,
+    ) -> None:
         if node_id not in seen_node_ids:
             seen_node_ids.add(node_id)
-            sankey_nodes.append({"name": node_id, "display_name": display_name})
+            sankey_nodes.append(
+                {
+                    "name": node_id,
+                    "display_name": display_name,
+                    "transactions": txs if txs is not None else [],
+                }
+            )
 
     positive_incomes = [(cat, val) for cat, val in income_by_cat.items() if val > 0]
     positive_expenses = [(cat, val) for cat, val in expense_by_cat.items() if val > 0]
@@ -507,61 +547,94 @@ def get_analytics(
     )
 
     if total_in > 0 or total_out > 0:
-        _add_sankey_node("budget", "Gesamtbudget")
+        _add_sankey_node("budget", "Gesamtbudget", all_budget_txs)
 
         if positive_stock_income > 0:
-            _add_sankey_node("in:Aktien Arbeitgeber", "Aktien Arbeitgeber")
+            _add_sankey_node("in:Aktien Arbeitgeber", "Aktien Arbeitgeber", stock_income_txs)
             sankey_links.append(
-                {"source": "in:Aktien Arbeitgeber", "target": "budget", "value_cents": positive_stock_income}
+                {
+                    "source": "in:Aktien Arbeitgeber",
+                    "target": "budget",
+                    "value_cents": positive_stock_income,
+                    "transactions": stock_income_txs,
+                }
             )
 
         for cat, val in sorted(positive_incomes, key=lambda x: x[1], reverse=True):
             node_id = f"in:{cat}"
-            _add_sankey_node(node_id, cat)
-            sankey_links.append({"source": node_id, "target": "budget", "value_cents": val})
+            txs = income_txs_by_cat[cat]
+            _add_sankey_node(node_id, cat, txs)
+            sankey_links.append(
+                {"source": node_id, "target": "budget", "value_cents": val, "transactions": txs}
+            )
 
         for cat, val in sorted(positive_expenses, key=lambda x: x[1], reverse=True):
             node_id = f"out:{cat}"
-            _add_sankey_node(node_id, cat)
-            sankey_links.append({"source": "budget", "target": node_id, "value_cents": val})
+            txs = expense_txs_by_cat[cat]
+            _add_sankey_node(node_id, cat, txs)
+            sankey_links.append(
+                {"source": "budget", "target": node_id, "value_cents": val, "transactions": txs}
+            )
 
         total_saved_positive = positive_stock_income + sum(val for _, val in positive_savings)
         if total_saved_positive > 0:
-            _add_sankey_node("sav_group:Sparen", "Sparen")
+            combined_savings_txs = sorted(
+                stock_income_txs + all_savings_txs,
+                key=lambda t: (t["booking_date"], t["id"]),
+            )
+            _add_sankey_node("sav_group:Sparen", "Sparen", combined_savings_txs)
             sankey_links.append(
-                {"source": "budget", "target": "sav_group:Sparen", "value_cents": total_saved_positive}
+                {
+                    "source": "budget",
+                    "target": "sav_group:Sparen",
+                    "value_cents": total_saved_positive,
+                    "transactions": combined_savings_txs,
+                }
             )
 
             if positive_stock_income > 0:
-                _add_sankey_node("sav:Aktien Arbeitgeber", "Aktien Arbeitgeber (Sparen)")
+                _add_sankey_node("sav:Aktien Arbeitgeber", "Aktien Arbeitgeber (Sparen)", stock_income_txs)
                 sankey_links.append(
                     {
                         "source": "sav_group:Sparen",
                         "target": "sav:Aktien Arbeitgeber",
                         "value_cents": positive_stock_income,
+                        "transactions": stock_income_txs,
                     }
                 )
 
             for cat, val in sorted(positive_savings, key=lambda x: x[1], reverse=True):
                 node_id = f"sav:{cat}"
-                _add_sankey_node(node_id, f"{cat} (Sparen)")
+                txs = savings_txs_by_cat[cat]
+                _add_sankey_node(node_id, f"{cat} (Sparen)", txs)
                 sankey_links.append(
-                    {"source": "sav_group:Sparen", "target": node_id, "value_cents": val}
+                    {
+                        "source": "sav_group:Sparen",
+                        "target": node_id,
+                        "value_cents": val,
+                        "transactions": txs,
+                    }
                 )
 
         unallocated = total_in - total_out
         if unallocated > 0:
-            _add_sankey_node("out:Rest / Puffer", "Rest / Puffer")
+            _add_sankey_node("out:Rest / Puffer", "Rest / Puffer", [])
             sankey_links.append(
-                {"source": "budget", "target": "out:Rest / Puffer", "value_cents": unallocated}
+                {
+                    "source": "budget",
+                    "target": "out:Rest / Puffer",
+                    "value_cents": unallocated,
+                    "transactions": [],
+                }
             )
         elif unallocated < 0:
-            _add_sankey_node("in:Defizit", "Defizit")
+            _add_sankey_node("in:Defizit", "Defizit", [])
             sankey_links.append(
                 {
                     "source": "in:Defizit",
                     "target": "budget",
                     "value_cents": -unallocated,
+                    "transactions": [],
                 }
             )
 
