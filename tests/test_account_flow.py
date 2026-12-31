@@ -328,6 +328,32 @@ class TestAccountFlow(unittest.TestCase):
         self.assertEqual([a["account_name"] for a in flow2["accounts"]], ["Hauptkonto"])
         self.assertIn("acc:Hauptkonto", {n["id"] for n in flow2["nodes"]})
 
+        # 3. Weiteres unregistriertes CSV-Konto auf bereits existierenden Namen 'Hauptkonto' umbenennen
+        with get_connection(self.db_path) as conn:
+            conn.execute(
+                """
+                INSERT INTO transactions (
+                    dedup_hash, account_name, booking_date, amount_cents,
+                    counterparty, purpose, category, tx_type, category_source
+                ) VALUES ('rn3', 'DE0011223344', '2026-12-03', 10000, 'Erstattung', 'Test', 'Sonstiges', 'income', 'manual')
+                """
+            )
+            conn.commit()
+
+        r3 = self.client.post(
+            "/api/accounts",
+            json={
+                "name": "Hauptkonto",
+                "source_name": "DE0011223344",
+                "account_type": "checking",
+            },
+        )
+        self.assertEqual(r3.status_code, 200)
+
+        flow3 = self.client.get("/api/accounts/flow").json()
+        self.assertEqual([a["account_name"] for a in flow3["accounts"]], ["Hauptkonto"])
+        self.assertEqual(flow3["accounts"][0]["inflow_cents"], 260000)
+
 
 if __name__ == "__main__":
     unittest.main()

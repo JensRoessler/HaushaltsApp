@@ -704,6 +704,8 @@ def upsert_account(payload: AccountUpsert, request: Request) -> Dict[str, Any]:
         if existing is not None:
             if existing["name"] != name:
                 old_name = existing["name"]
+            elif payload.id is None and source_name and source_name != name:
+                old_name = source_name
             conn.execute(
                 """
                 UPDATE accounts
