@@ -110,15 +110,36 @@
     let didMove = false;
     const savedPositions = loadSavedFlowPositions();
 
+    const getOffset = (zrEvt) => {
+      if (zrEvt && typeof zrEvt.offsetX === "number" && typeof zrEvt.offsetY === "number") {
+        return [zrEvt.offsetX, zrEvt.offsetY];
+      }
+      const nativeEvt = zrEvt && zrEvt.event ? zrEvt.event : null;
+      if (nativeEvt && typeof nativeEvt.offsetX === "number" && typeof nativeEvt.offsetY === "number") {
+        return [nativeEvt.offsetX, nativeEvt.offsetY];
+      }
+      return [0, 0];
+    };
+
+    // Panning bereits beim Hover über einem Node deaktivieren, damit RoamController keinen Drag abfängt
+    chart.on("mouseover", (params) => {
+      if (params.dataType === "node" && !draggingNodeId) {
+        chart.setOption({ series: [{ roam: "scale" }] });
+      }
+    });
+
+    chart.on("mouseout", (params) => {
+      if (params.dataType === "node" && !draggingNodeId) {
+        chart.setOption({ series: [{ roam: true }] });
+      }
+    });
+
     chart.on("mousedown", (params) => {
       if (params.dataType !== "node" || !params.name) return;
       const node = currentGraphNodes.find((n) => n.name === params.name);
       if (!node) return;
-      const zrEvt = params.event && params.event.event ? params.event : params.event;
-      const offsetX = zrEvt && typeof zrEvt.offsetX === "number" ? zrEvt.offsetX : 0;
-      const offsetY = zrEvt && typeof zrEvt.offsetY === "number" ? zrEvt.offsetY : 0;
       draggingNodeId = params.name;
-      dragStartPixel = [offsetX, offsetY];
+      dragStartPixel = getOffset(params.event);
       dragStartCoord = [node.x, node.y];
       didMove = false;
       chart.setOption({ series: [{ roam: false }] });
@@ -130,7 +151,7 @@
       const node = currentGraphNodes.find((n) => n.name === draggingNodeId);
       if (!node) return;
 
-      const curPixel = [evt.offsetX, evt.offsetY];
+      const curPixel = getOffset(evt);
       let dx = curPixel[0] - dragStartPixel[0];
       let dy = curPixel[1] - dragStartPixel[1];
 
@@ -173,6 +194,7 @@
 
     zr.on("mouseup", endDrag);
     zr.on("globalout", endDrag);
+    window.addEventListener("mouseup", endDrag);
   }
 
   function ensureCharts() {
