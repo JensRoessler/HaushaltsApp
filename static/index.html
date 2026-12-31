@@ -96,6 +96,26 @@
           <div id="chart-sankey-empty" class="empty-state hidden">Keine Cashflow-Daten im gewählten Zeitraum.</div>
         </div>
       </div>
+
+      <div class="charts-grid">
+        <div class="card chart-card">
+          <div class="card-header">
+            <h2>Monatsvergleich</h2>
+            <span class="hint">Einnahmen, Ausgaben, Sparen &amp; Saldo</span>
+          </div>
+          <div id="chart-monthly-trend" class="chart-box"></div>
+          <div id="chart-monthly-trend-empty" class="empty-state hidden">Noch keine Monatsdaten vorhanden.</div>
+        </div>
+
+        <div class="card chart-card">
+          <div class="card-header">
+            <h2>Vermögens- &amp; Kontostandsverlauf</h2>
+            <span class="hint">Inkl. Startsaldo &amp; Umbuchungen</span>
+          </div>
+          <div id="chart-balance-history" class="chart-box"></div>
+          <div id="chart-balance-history-empty" class="empty-state hidden">Noch keine Kontodaten vorhanden.</div>
+        </div>
+      </div>
     </section>
 
     <!-- Tab 2: Kontenfluss (PV-Schema) -->
@@ -272,7 +292,10 @@
       <div class="card">
         <div class="card-header">
           <h2>Alle Buchungen</h2>
-          <span id="all-tx-count" class="hint">0 Buchungen</span>
+          <div class="header-actions">
+            <span id="all-tx-count" class="hint">0 Buchungen</span>
+            <button id="btn-new-tx" class="btn btn-primary btn-sm" type="button">+ Buchung</button>
+          </div>
         </div>
         <div class="filter-bar compact">
           <input type="text" id="tx-search" placeholder="Suche (Empfänger, Zweck, IBAN, Kategorie)...">
@@ -422,7 +445,11 @@
             <input type="text" id="acc-reg-parent" list="parent-accounts-datalist" placeholder="z. B. Aktiendepot (bündelt Buchungen im Kontenfluss)" autocomplete="off">
             <datalist id="parent-accounts-datalist"></datalist>
           </div>
-          <div class="form-field full-span">
+          <div class="form-field">
+            <label for="acc-reg-opening-balance">Startsaldo (€, optional)</label>
+            <input type="text" id="acc-reg-opening-balance" placeholder="z. B. 2500,00" inputmode="decimal">
+          </div>
+          <div class="form-field">
             <label for="acc-reg-notes">Notizen (optional)</label>
             <input type="text" id="acc-reg-notes" placeholder="z. B. ING Extra-Konto">
           </div>
@@ -450,6 +477,7 @@
                 <th>Name</th>
                 <th>Typ</th>
                 <th>IBAN</th>
+                <th class="num">Startsaldo</th>
                 <th>Aktion</th>
               </tr>
             </thead>
@@ -491,10 +519,62 @@
     </div>
   </div>
 
+  <!-- Modal: Manuelle Buchung erfassen -->
+  <div id="tx-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="tx-modal-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content card">
+      <div class="card-header">
+        <h2 id="tx-modal-title">Neue manuelle Buchung</h2>
+        <button id="btn-close-tx-modal" class="btn-icon" aria-label="Schließen">&times;</button>
+      </div>
+      <form id="tx-modal-form" autocomplete="off">
+        <div class="modal-grid">
+          <div class="form-field">
+            <label for="tx-create-date">Datum</label>
+            <input type="date" id="tx-create-date" required>
+          </div>
+          <div class="form-field">
+            <label for="tx-create-account">Konto</label>
+            <input type="text" id="tx-create-account" list="parent-accounts-datalist" placeholder="z. B. Bargeld, Girokonto" required>
+          </div>
+          <div class="form-field">
+            <label for="tx-create-type">Typ</label>
+            <select id="tx-create-type">
+              <option value="expense">Ausgabe (expense)</option>
+              <option value="income">Einnahme (income)</option>
+              <option value="savings">Sparen / Investments (savings)</option>
+              <option value="transfer">Umbuchung (transfer)</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="tx-create-amount">Betrag (€)</label>
+            <input type="text" id="tx-create-amount" placeholder="z. B. 24,50" inputmode="decimal" required>
+          </div>
+          <div class="form-field">
+            <label for="tx-create-counterparty">Empfänger / Gegenpartei (optional)</label>
+            <input type="text" id="tx-create-counterparty" placeholder="z. B. Bäckerei, Barzahlung">
+          </div>
+          <div class="form-field">
+            <label for="tx-create-category">Kategorie (optional)</label>
+            <input type="text" id="tx-create-category" list="categories-datalist" placeholder="z. B. Lebensmittel" autocomplete="off">
+          </div>
+          <div class="form-field full-span">
+            <label for="tx-create-purpose">Verwendungszweck / Notiz (optional)</label>
+            <input type="text" id="tx-create-purpose" placeholder="z. B. Brötchen &amp; Kaffee">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btn-cancel-tx-modal" class="btn btn-secondary">Abbrechen</button>
+          <button type="submit" class="btn btn-primary">Buchung speichern</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <datalist id="categories-datalist"></datalist>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/static/vendor/echarts.min.js"></script>
-  <script src="/static/app.js?v=20261231e"></script>
+  <script src="/static/app.js?v=20261231f"></script>
 </body>
 </html>

@@ -44,6 +44,24 @@
     return data;
   }
 
+  function parseEuroToCents(raw) {
+    const str = String(raw || "").trim();
+    if (!str) return null;
+    let cleaned = str.replace(/\s+/g, "").replace(/€/g, "");
+    if (cleaned.includes(",") && cleaned.includes(".")) {
+      if (cleaned.lastIndexOf(",") > cleaned.lastIndexOf(".")) {
+        cleaned = cleaned.replace(/\./g, "").replace(",", ".");
+      } else {
+        cleaned = cleaned.replace(/,/g, "");
+      }
+    } else if (cleaned.includes(",")) {
+      cleaned = cleaned.replace(",", ".");
+    }
+    const num = Number(cleaned);
+    if (!Number.isFinite(num)) return NaN;
+    return Math.round(num * 100);
+  }
+
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -75,9 +93,13 @@
   const FLOW_POSITIONS_STORAGE_KEY = "haushaltsbuch_account_flow_positions";
   let pieChart = null;
   let sankeyChart = null;
+  let monthlyTrendChart = null;
+  let balanceHistoryChart = null;
   let accountFlowChart = null;
   let lastPieItems = [];
   let lastSankeyData = { nodes: [], links: [] };
+  let lastMonthlyTrend = [];
+  let lastBalanceHistory = { months: [], total_cents: [], accounts: [] };
   let lastAccountFlowData = { accounts: [], nodes: [], edges: [], unpaired_transfers: [] };
   let currentGraphNodes = [];
   let accountFlowDragBound = false;
@@ -282,6 +304,23 @@
         }
       });
     }
+    if (!monthlyTrendChart) {
+      const trendDom = document.getElementById("chart-monthly-trend");
+      if (trendDom) {
+        monthlyTrendChart = echarts.init(trendDom);
+        monthlyTrendChart.on("click", (params) => {
+          if (params && params.name && /^\d{4}-\d{2}$/.test(params.name)) {
+            applyMonthFilter(params.name, "analytics");
+          }
+        });
+      }
+    }
+    if (!balanceHistoryChart) {
+      const balDom = document.getElementById("chart-balance-history");
+      if (balDom) {
+        balanceHistoryChart = echarts.init(balDom);
+      }
+    }
     if (!accountFlowChart) {
       const flowDom = document.getElementById("chart-account-flow");
       if (flowDom) {
@@ -294,6 +333,8 @@
   function resizeCharts() {
     if (pieChart) pieChart.resize();
     if (sankeyChart) sankeyChart.resize();
+    if (monthlyTrendChart) monthlyTrendChart.resize();
+    if (balanceHistoryChart) balanceHistoryChart.resize();
     if (accountFlowChart) accountFlowChart.resize();
   }
 
@@ -306,6 +347,8 @@
       applyTheme(next);
       renderPieChart(lastPieItems);
       renderSankeyChart(lastSankeyData);
+      renderMonthlyTrendChart(lastMonthlyTrend);
+      renderBalanceHistoryChart(lastBalanceHistory);
       renderAccountFlowChart(lastAccountFlowData);
     });
   }
@@ -410,6 +453,8 @@
 
       renderPieChart(data.pie_expenses || []);
       renderSankeyChart(data.sankey || { nodes: [], links: [] });
+      renderMonthlyTrendChart(data.monthly_trend || []);
+      renderBalanceHistoryChart(data.balance_history || { months: [], total_cents: [], accounts: [] });
     } catch (err) {
       showToast(`Analytics-Fehler: ${err.message}`, true);
     }
@@ -551,6 +596,185 @@
       ],
     }, true);
     sankeyChart.resize();
+  }
+
+  function renderMonthlyTrendChart(items) {
+    lastMonthlyTrend = items || [];
+    ensureCharts();
+    const chartDom = document.getElementById("chart-monthly-trend");
+    const emptyDom = document.getElementById("chart-monthly-trend-empty");
+    if (!chartDom || !emptyDom) return;
+
+    if (!lastMonthlyTrend.length) {
+      chartDom.classList.add("hidden");
+      emptyDom.classList.remove("hidden");
+      if (monthlyTrendChart) monthlyTrendChart.clear();
+      return;
+    }
+
+    chartDom.classList.remove("hidden");
+    emptyDom.classList.add("hidden");
+    if (!monthlyTrendChart) return;
+
+    const dark = isDarkTheme();
+    const textColor = dark ? "#e2e8f0" : "#1e293b";
+    const splitLineCol = dark ? "rgba(148, 163, 184, 0.16)" : "rgba(15, 23, 42, 0.08)";
+
+    const months = lastMonthlyTrend.map((d) => d.month);
+    const toEur = (cents) => Number(((cents || 0) / 100).toFixed(2));
+
+    monthlyTrendChart.setOption(
+      {
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          backgroundColor: dark ? "#0f172a" : "#ffffff",
+          borderColor: dark ? "#334155" : "#dfe4ea",
+          textStyle: { color: textColor },
+          valueFormatter: (val) => eurFmt.format(val),
+        },
+        legend: {
+          bottom: 0,
+          textStyle: { color: textColor },
+        },
+        grid: { left: 56, right: 16, top: 24, bottom: 44 },
+        xAxis: {
+          type: "category",
+          data: months,
+          axisLabel: { color: textColor },
+        },
+        yAxis: {
+          type: "value",
+          axisLabel: {
+            color: textColor,
+            formatter: (v) => `${v} €`,
+          },
+          splitLine: { lineStyle: { color: splitLineCol } },
+        },
+        series: [
+          {
+            name: "Einnahmen",
+            type: "bar",
+            data: lastMonthlyTrend.map((d) => toEur(d.income_cents)),
+            itemStyle: { color: dark ? "#4ade80" : "#16a34a", borderRadius: [4, 4, 0, 0] },
+          },
+          {
+            name: "Ausgaben",
+            type: "bar",
+            data: lastMonthlyTrend.map((d) => toEur(d.expense_cents)),
+            itemStyle: { color: dark ? "#f87171" : "#dc2626", borderRadius: [4, 4, 0, 0] },
+          },
+          {
+            name: "Sparen",
+            type: "bar",
+            data: lastMonthlyTrend.map((d) => toEur(d.savings_cents)),
+            itemStyle: { color: dark ? "#38bdf8" : "#0284c7", borderRadius: [4, 4, 0, 0] },
+          },
+          {
+            name: "Saldo",
+            type: "line",
+            smooth: true,
+            symbolSize: 7,
+            data: lastMonthlyTrend.map((d) => toEur(d.balance_cents)),
+            lineStyle: { width: 2.5, color: dark ? "#fbbf24" : "#d97706" },
+            itemStyle: { color: dark ? "#fbbf24" : "#d97706" },
+          },
+        ],
+      },
+      true
+    );
+    monthlyTrendChart.resize();
+  }
+
+  function renderBalanceHistoryChart(history) {
+    lastBalanceHistory = history || { months: [], total_cents: [], accounts: [] };
+    ensureCharts();
+    const chartDom = document.getElementById("chart-balance-history");
+    const emptyDom = document.getElementById("chart-balance-history-empty");
+    if (!chartDom || !emptyDom) return;
+
+    const months = lastBalanceHistory.months || [];
+    const accounts = lastBalanceHistory.accounts || [];
+    const totalCents = lastBalanceHistory.total_cents || [];
+
+    if (!months.length || !accounts.length) {
+      chartDom.classList.add("hidden");
+      emptyDom.classList.remove("hidden");
+      if (balanceHistoryChart) balanceHistoryChart.clear();
+      return;
+    }
+
+    chartDom.classList.remove("hidden");
+    emptyDom.classList.add("hidden");
+    if (!balanceHistoryChart) return;
+
+    const dark = isDarkTheme();
+    const textColor = dark ? "#e2e8f0" : "#1e293b";
+    const splitLineCol = dark ? "rgba(148, 163, 184, 0.16)" : "rgba(15, 23, 42, 0.08)";
+    const toEur = (cents) => Number(((cents || 0) / 100).toFixed(2));
+    const palette = ["#38bdf8", "#4ade80", "#f472b6", "#fbbf24", "#a78bfa", "#fb923c"];
+
+    const series = [
+      {
+        name: "Gesamtvermögen",
+        type: "line",
+        smooth: true,
+        symbolSize: 7,
+        data: totalCents.map(toEur),
+        lineStyle: { width: 3, color: dark ? "#60a5fa" : "#2563eb" },
+        itemStyle: { color: dark ? "#60a5fa" : "#2563eb" },
+        areaStyle: {
+          color: dark ? "rgba(96, 165, 250, 0.14)" : "rgba(37, 99, 235, 0.10)",
+        },
+      },
+      ...accounts.map((acc, idx) => {
+        const col = palette[idx % palette.length];
+        return {
+          name: acc.account_name,
+          type: "line",
+          smooth: true,
+          symbolSize: 5,
+          data: (acc.balances_cents || []).map(toEur),
+          lineStyle: { width: 1.8, type: "dashed", color: col },
+          itemStyle: { color: col },
+        };
+      }),
+    ];
+
+    balanceHistoryChart.setOption(
+      {
+        tooltip: {
+          trigger: "axis",
+          backgroundColor: dark ? "#0f172a" : "#ffffff",
+          borderColor: dark ? "#334155" : "#dfe4ea",
+          textStyle: { color: textColor },
+          valueFormatter: (val) => eurFmt.format(val),
+        },
+        legend: {
+          type: "scroll",
+          bottom: 0,
+          textStyle: { color: textColor },
+          pageTextStyle: { color: textColor },
+        },
+        grid: { left: 62, right: 16, top: 24, bottom: 44 },
+        xAxis: {
+          type: "category",
+          data: months,
+          axisLabel: { color: textColor },
+        },
+        yAxis: {
+          type: "value",
+          axisLabel: {
+            color: textColor,
+            formatter: (v) => `${v} €`,
+          },
+          splitLine: { lineStyle: { color: splitLineCol } },
+        },
+        series,
+      },
+      true
+    );
+    balanceHistoryChart.resize();
   }
 
   function syncPeriodInputs(ym, fromVal, toVal) {
@@ -994,6 +1218,10 @@
     document.getElementById("acc-reg-type").value = prefill.account_type || "checking";
     document.getElementById("acc-reg-iban").value = prefill.iban || "";
     document.getElementById("acc-reg-parent").value = prefill.parent_account || "";
+    document.getElementById("acc-reg-opening-balance").value =
+      prefill.opening_balance_cents !== null && prefill.opening_balance_cents !== undefined
+        ? (Number(prefill.opening_balance_cents) / 100).toFixed(2).replace(".", ",")
+        : "";
     document.getElementById("acc-reg-notes").value = prefill.notes || "";
     document.getElementById("acc-reg-external").checked = Boolean(prefill.is_external_tracked);
   }
@@ -1028,6 +1256,15 @@
         tr.appendChild(nameTd);
         tr.appendChild(el("td", null, acc.account_type));
         tr.appendChild(el("td", "sub-cell", acc.iban || "—"));
+        tr.appendChild(
+          el(
+            "td",
+            "num sub-cell",
+            acc.opening_balance_cents !== null && acc.opening_balance_cents !== undefined
+              ? formatCents(acc.opening_balance_cents)
+              : "—"
+          )
+        );
 
         const actTd = el("td", "action-cell");
         const editBtn = el("button", "btn btn-secondary btn-sm btn-icon-action", "✏️");
@@ -1165,6 +1402,12 @@
     e.preventDefault();
     const idVal = document.getElementById("acc-reg-id").value;
     const sourceNameVal = document.getElementById("acc-reg-source-name").value.trim();
+    const openingRaw = document.getElementById("acc-reg-opening-balance").value;
+    const openingCents = parseEuroToCents(openingRaw);
+    if (Number.isNaN(openingCents)) {
+      showToast("Ungültiger Startsaldo (z. B. 2500,00).", true);
+      return;
+    }
     const payload = {
       id: idVal ? Number(idVal) : null,
       name: document.getElementById("acc-reg-name").value.trim(),
@@ -1172,6 +1415,7 @@
       account_type: document.getElementById("acc-reg-type").value,
       iban: document.getElementById("acc-reg-iban").value.trim() || null,
       parent_account: document.getElementById("acc-reg-parent").value.trim() || null,
+      opening_balance_cents: openingCents,
       notes: document.getElementById("acc-reg-notes").value.trim() || null,
       is_external_tracked: document.getElementById("acc-reg-external").checked ? 1 : 0,
     };
@@ -1184,7 +1428,7 @@
       });
       showToast("Konto gespeichert.");
       resetAccountForm();
-      await Promise.all([loadAccountsRegistry(), loadAccountFlow()]);
+      await Promise.all([loadAccountsRegistry(), loadAccountFlow(), loadAnalytics()]);
     } catch (err) {
       showToast(`Konto konnte nicht gespeichert werden: ${err.message}`, true);
     }
@@ -1822,6 +2066,83 @@
     document.getElementById("tx-status-filter").value = "";
     loadAllTransactions();
   });
+
+  // --- Manual Transaction Modal (+ Buchung) ---
+  const txModal = document.getElementById("tx-modal");
+  const txModalForm = document.getElementById("tx-modal-form");
+  const newTxBtn = document.getElementById("btn-new-tx");
+
+  function openTxModal() {
+    if (!txModal || !txModalForm) return;
+    txModalForm.reset();
+    const todayIso = new Date().toISOString().slice(0, 10);
+    document.getElementById("tx-create-date").value = todayIso;
+    document.getElementById("tx-create-account").value = "Bargeld";
+    document.getElementById("tx-create-type").value = "expense";
+    txModal.classList.remove("hidden");
+    loadAccountsRegistry();
+    document.getElementById("tx-create-amount").focus();
+  }
+
+  function closeTxModal() {
+    if (txModal) txModal.classList.add("hidden");
+  }
+
+  if (newTxBtn) newTxBtn.addEventListener("click", openTxModal);
+  const closeTxBtn = document.getElementById("btn-close-tx-modal");
+  if (closeTxBtn) closeTxBtn.addEventListener("click", closeTxModal);
+  const cancelTxBtn = document.getElementById("btn-cancel-tx-modal");
+  if (cancelTxBtn) cancelTxBtn.addEventListener("click", closeTxModal);
+  if (txModal) {
+    txModal.querySelector(".modal-backdrop").addEventListener("click", closeTxModal);
+  }
+
+  if (txModalForm) {
+    txModalForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const txType = document.getElementById("tx-create-type").value;
+      const rawAmount = document.getElementById("tx-create-amount").value;
+      let amountCents = parseEuroToCents(rawAmount);
+      if (amountCents === null || Number.isNaN(amountCents) || amountCents === 0) {
+        showToast("Bitte einen gültigen Betrag ungleich 0 eingeben (z. B. 24,50).", true);
+        return;
+      }
+      if ((txType === "expense" || txType === "savings") && amountCents > 0) {
+        amountCents = -amountCents;
+      } else if (txType === "income" && amountCents < 0) {
+        amountCents = Math.abs(amountCents);
+      }
+
+      const payload = {
+        booking_date: document.getElementById("tx-create-date").value,
+        account_name: document.getElementById("tx-create-account").value.trim(),
+        tx_type: txType,
+        amount_cents: amountCents,
+        counterparty: document.getElementById("tx-create-counterparty").value.trim() || null,
+        category: document.getElementById("tx-create-category").value.trim() || null,
+        purpose: document.getElementById("tx-create-purpose").value.trim() || null,
+      };
+
+      try {
+        await apiJson("/api/transactions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        closeTxModal();
+        showToast("Manuelle Buchung gespeichert.");
+        await Promise.all([
+          loadAllTransactions(),
+          loadUncategorized(),
+          loadCategories(),
+          loadAnalytics(),
+          loadAccountFlow(),
+        ]);
+      } catch (err) {
+        showToast(`Buchung konnte nicht gespeichert werden: ${err.message}`, true);
+      }
+    });
+  }
 
   // --- Initial Boot ---
   async function init() {

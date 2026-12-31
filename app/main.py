@@ -1,8 +1,10 @@
 """FastAPI-Anwendung, Static-Mount und REST-API-Endpunkte."""
 
 import json
+import uuid
 from collections import defaultdict
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
@@ -30,6 +32,17 @@ class AccountUpsert(BaseModel):
     is_external_tracked: int = Field(default=0, ge=0, le=1)
     notes: Optional[str] = None
     opening_balance_cents: Optional[int] = None
+
+
+class TransactionCreate(BaseModel):
+    booking_date: str
+    account_name: str
+    amount_cents: int
+    counterparty: Optional[str] = None
+    iban: Optional[str] = None
+    purpose: Optional[str] = None
+    category: Optional[str] = None
+    tx_type: Literal["income", "expense", "transfer", "savings"] = "expense"
 
 
 class TransactionPatch(BaseModel):
@@ -227,6 +240,64 @@ def list_transactions(
         rows = [dict(r) for r in conn.execute(query, params).fetchall()]
 
     return {"transactions": rows, "count": len(rows)}
+
+
+@app.post("/api/transactions", status_code=201)
+def create_transaction(payload: TransactionCreate, request: Request) -> Dict[str, Any]:
+    db_path = _get_db_path(request)
+    init_db(db_path)
+
+    booking_date = payload.booking_date.strip()
+    try:
+        datetime.strptime(booking_date, "%Y-%m-%d")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Ungültiges Datum (YYYY-MM-DD erwartet).") from exc
+
+    account_name = payload.account_name.strip()
+    if not account_name:
+        raise HTTPException(status_code=400, detail="Kontoname darf nicht leer sein.")
+
+    if payload.amount_cents == 0:
+        raise HTTPException(status_code=400, detail="Betrag darf nicht 0 sein.")
+
+    counterparty = (payload.counterparty or "").strip() or None
+    iban = normalize_iban_value(payload.iban)
+    purpose = (payload.purpose or "").strip() or None
+    category = (payload.category or "").strip() or None
+    if payload.tx_type == "transfer" and not category:
+        category = "Umbuchung"
+    category_source = "manual" if category else "uncategorized"
+    dedup_hash = f"manual:{uuid.uuid4()}"
+
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO transactions (
+                dedup_hash, account_name, booking_date, amount_cents,
+                counterparty, iban, mandate_ref, purpose,
+                category, tx_type, category_source, matched_rule_id, raw_json
+            ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, NULL, ?)
+            """,
+            (
+                dedup_hash,
+                account_name,
+                booking_date,
+                payload.amount_cents,
+                counterparty,
+                iban,
+                purpose,
+                category,
+                payload.tx_type,
+                category_source,
+                json.dumps({"source": "manual"}),
+            ),
+        )
+        conn.commit()
+        created = conn.execute(
+            "SELECT * FROM transactions WHERE id = ?", (cursor.lastrowid,)
+        ).fetchone()
+
+    return {"transaction": dict(created)}
 
 
 @app.patch("/api/transactions/{tx_id}")
@@ -640,6 +711,153 @@ def get_analytics(
 
     total_saved_cents = total_stock_income_cents + total_savings_cents
 
+    # --- Monatsvergleich (Trend) & Kontostandsverlauf ---
+    multi_month_filter = bool(date_from and date_to and date_from.strip()[:7] != date_to.strip()[:7])
+    trend_clauses: List[str] = [
+        "tx_type != 'transfer'",
+        "LOWER(COALESCE(category, '')) != 'umbuchung'",
+    ]
+    trend_params: List[Any] = []
+    if multi_month_filter:
+        trend_clauses.append("booking_date >= ?")
+        trend_params.append(date_from.strip())
+        trend_clauses.append("booking_date <= ?")
+        trend_params.append(date_to.strip())
+
+    with get_connection(db_path) as conn:
+        trend_rows = conn.execute(
+            f"""
+            SELECT SUBSTR(booking_date, 1, 7) AS ym, amount_cents, account_name, category, tx_type
+            FROM transactions
+            WHERE {' AND '.join(trend_clauses)}
+            ORDER BY booking_date ASC, id ASC
+            """,
+            trend_params,
+        ).fetchall()
+
+        acc_rows = conn.execute(
+            "SELECT name, parent_account, opening_balance_cents FROM accounts"
+        ).fetchall()
+        all_tx_bal_rows = conn.execute(
+            """
+            SELECT SUBSTR(booking_date, 1, 7) AS ym, account_name, amount_cents
+            FROM transactions
+            ORDER BY booking_date ASC, id ASC
+            """
+        ).fetchall()
+
+    monthly_agg: Dict[str, Dict[str, int]] = defaultdict(
+        lambda: {"income_cents": 0, "expense_cents": 0, "savings_cents": 0}
+    )
+    for r in trend_rows:
+        ym = r["ym"]
+        if not ym:
+            continue
+        amt = int(r["amount_cents"])
+        t_type = r["tx_type"]
+        if t_type == "income":
+            monthly_agg[ym]["income_cents"] += amt
+            cat_l = (r["category"] or "").lower()
+            acct_l = (r["account_name"] or "").strip().lower()
+            if "aktien" in cat_l or "rsu" in cat_l or acct_l == "aktien_gehalt":
+                monthly_agg[ym]["savings_cents"] += amt
+        elif t_type == "expense":
+            monthly_agg[ym]["expense_cents"] += -amt
+        elif t_type == "savings":
+            monthly_agg[ym]["savings_cents"] += -amt
+
+    sorted_trend_months = sorted(monthly_agg.keys())
+    if not multi_month_filter and len(sorted_trend_months) > 12:
+        sorted_trend_months = sorted_trend_months[-12:]
+
+    monthly_trend = [
+        {
+            "month": ym,
+            "income_cents": monthly_agg[ym]["income_cents"],
+            "expense_cents": monthly_agg[ym]["expense_cents"],
+            "savings_cents": monthly_agg[ym]["savings_cents"],
+            "balance_cents": monthly_agg[ym]["income_cents"] - monthly_agg[ym]["expense_cents"],
+        }
+        for ym in sorted_trend_months
+    ]
+
+    # Kontostands- & Vermögensverlauf über alle Transaktionen inkl. Startsaldo
+    parent_by_lower: Dict[str, str] = {}
+    display_by_lower: Dict[str, str] = {}
+    opening_by_account: Dict[str, int] = defaultdict(int)
+    known_accounts: set[str] = set()
+
+    for acc in acc_rows:
+        name = (acc["name"] or "").strip()
+        if not name:
+            continue
+        display_by_lower[name.lower()] = name
+        p_raw = (acc["parent_account"] or "").strip()
+        if p_raw:
+            parent_by_lower[name.lower()] = p_raw
+
+    def _resolve_acc(raw_name: str) -> str:
+        cur = raw_name
+        visited: set[str] = set()
+        while cur.lower() in parent_by_lower and cur.lower() not in visited:
+            visited.add(cur.lower())
+            cur = parent_by_lower[cur.lower()]
+        return display_by_lower.get(cur.lower(), cur)
+
+    for acc in acc_rows:
+        name = (acc["name"] or "").strip()
+        if not name:
+            continue
+        resolved = _resolve_acc(name)
+        known_accounts.add(resolved)
+        if acc["opening_balance_cents"] is not None:
+            opening_by_account[resolved] += int(acc["opening_balance_cents"])
+
+    tx_delta_by_month_acc: Dict[str, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    bal_months_set: set[str] = set()
+    for r in all_tx_bal_rows:
+        ym = r["ym"]
+        if not ym:
+            continue
+        raw_acc = (r["account_name"] or "").strip() or "Unbekanntes Konto"
+        resolved = _resolve_acc(raw_acc)
+        known_accounts.add(resolved)
+        bal_months_set.add(ym)
+        tx_delta_by_month_acc[ym][resolved] += int(r["amount_cents"])
+
+    all_bal_months = sorted(bal_months_set)
+    running_balances: Dict[str, int] = {acc: opening_by_account.get(acc, 0) for acc in known_accounts}
+    month_snapshots: Dict[str, Dict[str, int]] = {}
+    for ym in all_bal_months:
+        for acc, delta in tx_delta_by_month_acc[ym].items():
+            running_balances[acc] = running_balances.get(acc, 0) + delta
+        month_snapshots[ym] = dict(running_balances)
+
+    visible_bal_months = all_bal_months
+    if multi_month_filter:
+        m_from = date_from.strip()[:7]
+        m_to = date_to.strip()[:7]
+        visible_bal_months = [m for m in all_bal_months if m_from <= m <= m_to]
+    elif len(visible_bal_months) > 12:
+        visible_bal_months = visible_bal_months[-12:]
+
+    sorted_acc_names = sorted(known_accounts, key=lambda n: (n.lower() != "girokonto", n.lower()))
+    balance_history = {
+        "months": visible_bal_months,
+        "total_cents": [
+            sum(month_snapshots[ym].get(acc, 0) for acc in sorted_acc_names)
+            for ym in visible_bal_months
+        ],
+        "accounts": [
+            {
+                "account_name": acc,
+                "opening_balance_cents": opening_by_account.get(acc, 0),
+                "balances_cents": [month_snapshots[ym].get(acc, 0) for ym in visible_bal_months],
+            }
+            for acc in sorted_acc_names
+        ],
+    }
+
     return {
         "kpis": {
             "income_cents": total_income_cents,
@@ -657,6 +875,8 @@ def get_analytics(
             "nodes": sankey_nodes,
             "links": sankey_links,
         },
+        "monthly_trend": monthly_trend,
+        "balance_history": balance_history,
     }
 
 
