@@ -1011,7 +1011,20 @@
     titleEl.textContent = `${src} → ${tgt}`;
     subEl.textContent = `Summe: ${formatCents(edgeData.value)} · ${edgeData.kind} · ${status}${via}`;
 
-    const txs = edgeData.transactions || [];
+    let txs = Array.isArray(edgeData.transactions) ? edgeData.transactions : [];
+    if (txs.length === 0 && lastAccountFlowData && Array.isArray(lastAccountFlowData.edges)) {
+      const matched = lastAccountFlowData.edges.find(
+        (e) =>
+          e.source === edgeData.source &&
+          e.target === edgeData.target &&
+          (edgeData.kind == null || e.kind === edgeData.kind) &&
+          (edgeData.mapping_source == null || e.mapping_source === edgeData.mapping_source) &&
+          (edgeData.paired == null || e.paired === edgeData.paired)
+      );
+      if (matched && Array.isArray(matched.transactions)) {
+        txs = matched.transactions;
+      }
+    }
     tbody.replaceChildren();
     if (txs.length === 0) {
       emptyEl.classList.remove("hidden");
