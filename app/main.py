@@ -574,7 +574,7 @@ def get_analytics(
             "total_saved_cents": total_saved_cents,
             "total_wealth_savings_cents": total_saved_cents,
             # Freier Überschuss nach Abzug von Konsumausgaben und Sparraten
-            "balance_cents": total_income_cents - total_expense_cents - total_savings_cents,
+            "balance_cents": total_income_cents - total_expense_cents,
             "uncategorized_count": uncategorized_count,
         },
         "pie_expenses": pie_expenses,
