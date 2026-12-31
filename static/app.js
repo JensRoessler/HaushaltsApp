@@ -195,6 +195,12 @@
     zr.on("mouseup", endDrag);
     zr.on("globalout", endDrag);
     window.addEventListener("mouseup", endDrag);
+
+    chart.on("click", (params) => {
+      if (params.dataType === "edge" && params.data) {
+        openFlowEdgeModal(params.data);
+      }
+    });
   }
 
   function ensureCharts() {
@@ -468,28 +474,38 @@
     sankeyChart.resize();
   }
 
-  function applyMonthFilter(ym) {
-    const monthEl = document.getElementById("filter-month");
-    const fromEl = document.getElementById("filter-from");
-    const toEl = document.getElementById("filter-to");
+  function syncPeriodInputs(ym, fromVal, toVal) {
+    ["filter-month", "flow-filter-month"].forEach((id) => {
+      const elNode = document.getElementById(id);
+      if (elNode) elNode.value = ym;
+    });
+    ["filter-from", "flow-filter-from"].forEach((id) => {
+      const elNode = document.getElementById(id);
+      if (elNode) elNode.value = fromVal;
+    });
+    ["filter-to", "flow-filter-to"].forEach((id) => {
+      const elNode = document.getElementById(id);
+      if (elNode) elNode.value = toVal;
+    });
+  }
+
+  function applyMonthFilter(ym, target = "analytics") {
     if (!ym || !/^\d{4}-\d{2}$/.test(ym)) {
-      monthEl.value = "";
-      fromEl.value = "";
-      toEl.value = "";
-      loadAnalytics();
+      syncPeriodInputs("", "", "");
+      if (target === "flow") loadAccountFlow();
+      else loadAnalytics();
       return;
     }
     const [yearStr, monthStr] = ym.split("-");
     const year = Number(yearStr);
     const month = Number(monthStr);
     const lastDay = new Date(year, month, 0).getDate();
-    monthEl.value = ym;
-    fromEl.value = `${ym}-01`;
-    toEl.value = `${ym}-${String(lastDay).padStart(2, "0")}`;
-    loadAnalytics();
+    syncPeriodInputs(ym, `${ym}-01`, `${ym}-${String(lastDay).padStart(2, "0")}`);
+    if (target === "flow") loadAccountFlow();
+    else loadAnalytics();
   }
 
-  function shiftMonthFilter(delta) {
+  function shiftMonthFilter(delta, target = "analytics") {
     const monthEl = document.getElementById("filter-month");
     let year;
     let month;
@@ -503,29 +519,68 @@
       year = d.getFullYear();
       month = d.getMonth() + (base ? delta : 0);
     }
-    const target = new Date(year, month, 1);
-    const ym = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, "0")}`;
-    applyMonthFilter(ym);
+    const targetDate = new Date(year, month, 1);
+    const ym = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, "0")}`;
+    applyMonthFilter(ym, target);
   }
 
   document.getElementById("filter-month").addEventListener("change", (e) => {
-    applyMonthFilter(e.target.value);
+    applyMonthFilter(e.target.value, "analytics");
   });
-  document.getElementById("btn-prev-month").addEventListener("click", () => shiftMonthFilter(-1));
-  document.getElementById("btn-next-month").addEventListener("click", () => shiftMonthFilter(1));
+  document.getElementById("btn-prev-month").addEventListener("click", () => shiftMonthFilter(-1, "analytics"));
+  document.getElementById("btn-next-month").addEventListener("click", () => shiftMonthFilter(1, "analytics"));
   ["filter-from", "filter-to"].forEach((id) => {
     document.getElementById(id).addEventListener("input", () => {
-      document.getElementById("filter-month").value = "";
+      syncPeriodInputs(
+        "",
+        document.getElementById("filter-from").value,
+        document.getElementById("filter-to").value
+      );
     });
   });
 
   document.getElementById("btn-apply-analytics").addEventListener("click", loadAnalytics);
   document.getElementById("btn-reset-analytics").addEventListener("click", () => {
-    document.getElementById("filter-month").value = "";
-    document.getElementById("filter-from").value = "";
-    document.getElementById("filter-to").value = "";
+    syncPeriodInputs("", "", "");
     loadAnalytics();
   });
+
+  // Synchronisierte Zeitraum-Controls im Tab Kontenfluss
+  const flowMonthEl = document.getElementById("flow-filter-month");
+  if (flowMonthEl) {
+    flowMonthEl.addEventListener("change", (e) => applyMonthFilter(e.target.value, "flow"));
+  }
+  const flowPrevBtn = document.getElementById("btn-flow-prev-month");
+  if (flowPrevBtn) {
+    flowPrevBtn.addEventListener("click", () => shiftMonthFilter(-1, "flow"));
+  }
+  const flowNextBtn = document.getElementById("btn-flow-next-month");
+  if (flowNextBtn) {
+    flowNextBtn.addEventListener("click", () => shiftMonthFilter(1, "flow"));
+  }
+  ["flow-filter-from", "flow-filter-to"].forEach((id) => {
+    const inputEl = document.getElementById(id);
+    if (inputEl) {
+      inputEl.addEventListener("input", () => {
+        syncPeriodInputs(
+          "",
+          document.getElementById("flow-filter-from").value,
+          document.getElementById("flow-filter-to").value
+        );
+      });
+    }
+  });
+  const applyFlowBtn = document.getElementById("btn-apply-flow");
+  if (applyFlowBtn) {
+    applyFlowBtn.addEventListener("click", loadAccountFlow);
+  }
+  const resetFlowBtn = document.getElementById("btn-reset-flow");
+  if (resetFlowBtn) {
+    resetFlowBtn.addEventListener("click", () => {
+      syncPeriodInputs("", "", "");
+      loadAccountFlow();
+    });
+  }
 
   // --- Tab 2: Kontenfluss (PV-Schema) ---
   async function loadAccountFlow() {
@@ -538,9 +593,9 @@
     const periodEl = document.getElementById("account-flow-period");
     if (periodEl) {
       if (fromVal || toVal) {
-        periodEl.textContent = `Zeitraum: ${fromVal || "Anfang"} bis ${toVal || "Heute"} (Filter über Dashboard)`;
+        periodEl.textContent = `Zeitraum: ${fromVal || "Anfang"} bis ${toVal || "Heute"} · Klick auf eine Verbindung zeigt Buchungen`;
       } else {
-        periodEl.textContent = "Zeitraum: Alle Buchungen (Filter über Dashboard)";
+        periodEl.textContent = "Zeitraum: Alle Buchungen · Klick auf eine Verbindung zeigt Buchungen";
       }
     }
 
@@ -931,6 +986,65 @@
 
   function closeAccountModal() {
     accountModal.classList.add("hidden");
+  }
+
+  const flowEdgeModal = document.getElementById("flow-edge-modal");
+  function closeFlowEdgeModal() {
+    if (flowEdgeModal) flowEdgeModal.classList.add("hidden");
+  }
+
+  function openFlowEdgeModal(edgeData) {
+    if (!flowEdgeModal) return;
+    const titleEl = document.getElementById("flow-edge-modal-title");
+    const subEl = document.getElementById("flow-edge-modal-subtitle");
+    const tbody = document.getElementById("flow-edge-tbody");
+    const emptyEl = document.getElementById("flow-edge-empty");
+
+    const src = edgeData.sourceLabel || edgeData.source;
+    const tgt = edgeData.targetLabel || edgeData.target;
+    const status = edgeData.paired ? "gepaart" : "ungepaart";
+    const via = edgeData.mapping_source ? ` · via ${edgeData.mapping_source}` : "";
+
+    titleEl.textContent = `${src} → ${tgt}`;
+    subEl.textContent = `Summe: ${formatCents(edgeData.value)} · ${edgeData.kind} · ${status}${via}`;
+
+    const txs = edgeData.transactions || [];
+    tbody.replaceChildren();
+    if (txs.length === 0) {
+      emptyEl.classList.remove("hidden");
+    } else {
+      emptyEl.classList.add("hidden");
+      txs.forEach((tx) => {
+        const tr = document.createElement("tr");
+        tr.appendChild(el("td", null, tx.booking_date));
+        tr.appendChild(el("td", null, tx.account_name));
+
+        const cpTd = document.createElement("td");
+        cpTd.appendChild(el("div", null, tx.counterparty || "—"));
+        if (tx.iban) cpTd.appendChild(el("div", "sub-cell", tx.iban));
+        tr.appendChild(cpTd);
+
+        tr.appendChild(el("td", null, tx.purpose || "—"));
+        tr.appendChild(el("td", null, tx.category || "Unkategorisiert"));
+        tr.appendChild(
+          el("td", `num ${tx.amount_cents >= 0 ? "text-income" : "text-expense"}`, formatCents(tx.amount_cents))
+        );
+
+        const typeTd = document.createElement("td");
+        typeTd.appendChild(createTxTypeBadge(tx.tx_type));
+        tr.appendChild(typeTd);
+
+        tbody.appendChild(tr);
+      });
+    }
+
+    flowEdgeModal.classList.remove("hidden");
+  }
+
+  const closeFlowEdgeBtn = document.getElementById("btn-close-flow-edge-modal");
+  if (closeFlowEdgeBtn) closeFlowEdgeBtn.addEventListener("click", closeFlowEdgeModal);
+  if (flowEdgeModal) {
+    flowEdgeModal.querySelector(".modal-backdrop").addEventListener("click", closeFlowEdgeModal);
   }
 
   const resetFlowLayoutBtn = document.getElementById("btn-reset-flow-layout");

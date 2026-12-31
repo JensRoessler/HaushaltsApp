@@ -100,11 +100,34 @@
 
     <!-- Tab 2: Kontenfluss (PV-Schema) -->
     <section id="tab-accounts" class="tab-panel">
+      <div class="card filter-bar">
+        <div class="filter-group">
+          <label for="flow-filter-month">Monat (Shortcut)</label>
+          <div class="month-shortcut">
+            <button id="btn-flow-prev-month" class="btn btn-secondary btn-sm" type="button" title="Vorheriger Monat" aria-label="Vorheriger Monat">◀</button>
+            <input type="month" id="flow-filter-month" title="Einzelnen Monat direkt auswählen">
+            <button id="btn-flow-next-month" class="btn btn-secondary btn-sm" type="button" title="Nächster Monat" aria-label="Nächster Monat">▶</button>
+          </div>
+        </div>
+        <div class="filter-group">
+          <label for="flow-filter-from">Von</label>
+          <input type="date" id="flow-filter-from">
+        </div>
+        <div class="filter-group">
+          <label for="flow-filter-to">Bis</label>
+          <input type="date" id="flow-filter-to">
+        </div>
+        <div class="filter-actions">
+          <button id="btn-apply-flow" class="btn btn-primary">Aktualisieren</button>
+          <button id="btn-reset-flow" class="btn btn-secondary">Alle Zeiträume</button>
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-header">
           <div>
             <h2>Kontenfluss (PV-Schema)</h2>
-            <span id="account-flow-period" class="hint">Zeitraum: Alle Buchungen (Filter über Dashboard)</span>
+            <span id="account-flow-period" class="hint">Zeitraum: Alle Buchungen · Klick auf eine Verbindung zeigt Buchungen</span>
           </div>
           <div class="header-actions">
             <div class="flow-legend">
@@ -434,10 +457,41 @@
     </div>
   </div>
 
+  <!-- Modal: Buchungen einer Kontenfluss-Verbindung -->
+  <div id="flow-edge-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="flow-edge-modal-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content modal-wide card">
+      <div class="card-header">
+        <div>
+          <h2 id="flow-edge-modal-title">Verbindungs-Buchungen</h2>
+          <span id="flow-edge-modal-subtitle" class="hint"></span>
+        </div>
+        <button id="btn-close-flow-edge-modal" class="btn-icon" aria-label="Schließen">&times;</button>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Datum</th>
+              <th>Konto</th>
+              <th>Empfänger / IBAN</th>
+              <th>Verwendungszweck</th>
+              <th>Kategorie</th>
+              <th class="num">Betrag</th>
+              <th>Typ</th>
+            </tr>
+          </thead>
+          <tbody id="flow-edge-tbody"></tbody>
+        </table>
+        <div id="flow-edge-empty" class="empty-state hidden">Keine Buchungen für diese Verbindung gefunden.</div>
+      </div>
+    </div>
+  </div>
+
   <datalist id="categories-datalist"></datalist>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/static/vendor/echarts.min.js"></script>
-  <script src="/static/app.js?v=20261231"></script>
+  <script src="/static/app.js?v=20261231b"></script>
 </body>
 </html>

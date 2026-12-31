@@ -93,16 +93,30 @@ def compute_account_flow(
     )
 
     # Key: (source, target, kind, mapping_source, paired)
-    edge_agg: dict[tuple[str, str, str, str, bool], dict[str, int]] = defaultdict(
-        lambda: {"value_cents": 0, "tx_count": 0}
+    edge_agg: dict[tuple[str, str, str, str, bool], dict[str, Any]] = defaultdict(
+        lambda: {"value_cents": 0, "tx_count": 0, "transactions": []}
     )
     transfer_candidates: list[dict[str, Any]] = []
+
+    def _tx_summary(tx_row: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "id": tx_row["id"],
+            "booking_date": tx_row["booking_date"],
+            "account_name": tx_row.get("raw_account_name") or tx_row["account_name"],
+            "amount_cents": int(tx_row["amount_cents"]),
+            "counterparty": tx_row.get("counterparty"),
+            "iban": normalize_iban_value(tx_row.get("iban")),
+            "purpose": tx_row.get("purpose"),
+            "category": tx_row.get("category"),
+            "tx_type": tx_row["tx_type"],
+        }
 
     for row in rows:
         raw_acct = (row["account_name"] or "").strip() or "Unbekanntes Konto"
         acct = resolve_account_name(raw_acct)
         amount = int(row["amount_cents"])
         tx_type = row["tx_type"]
+        row_with_raw = {**row, "raw_account_name": raw_acct}
 
         stats = account_stats[acct]
         stats["tx_count"] += 1
@@ -116,23 +130,27 @@ def compute_account_flow(
                 key = ("ext:income", f"acc:{acct}", "income", "paired", True)
                 edge_agg[key]["value_cents"] += amount
                 edge_agg[key]["tx_count"] += 1
+                edge_agg[key]["transactions"].append(_tx_summary(row_with_raw))
             elif amount < 0:
                 key = (f"acc:{acct}", "ext:income", "income", "paired", True)
                 edge_agg[key]["value_cents"] += -amount
                 edge_agg[key]["tx_count"] += 1
+                edge_agg[key]["transactions"].append(_tx_summary(row_with_raw))
         elif tx_type == "expense":
             if amount < 0:
                 key = (f"acc:{acct}", "ext:expense", "expense", "paired", True)
                 edge_agg[key]["value_cents"] += -amount
                 edge_agg[key]["tx_count"] += 1
+                edge_agg[key]["transactions"].append(_tx_summary(row_with_raw))
             elif amount > 0:
                 key = ("ext:expense", f"acc:{acct}", "expense", "paired", True)
                 edge_agg[key]["value_cents"] += amount
                 edge_agg[key]["tx_count"] += 1
+                edge_agg[key]["transactions"].append(_tx_summary(row_with_raw))
         elif tx_type in ("transfer", "savings"):
             transfer_candidates.append(
                 {
-                    **row,
+                    **row_with_raw,
                     "account_name": acct,
                     "amount_cents": amount,
                     "iban": normalize_iban_value(row.get("iban")),
@@ -176,9 +194,11 @@ def compute_account_flow(
             day_diff = abs((tx_date - _parse_iso_date(other["booking_date"])).days)
             if day_diff <= 2:
                 eligible_counterparts.append((day_diff, other["booking_date"], other["id"], other))
+        counterpart_tx = None
         if eligible_counterparts:
             eligible_counterparts.sort(key=lambda x: (x[0], x[1], x[2]))
-            resolved_ids.add(eligible_counterparts[0][3]["id"])
+            counterpart_tx = eligible_counterparts[0][3]
+            resolved_ids.add(counterpart_tx["id"])
         else:
             target_stats = account_stats[target_name]
             target_stats["tx_count"] += 1
@@ -191,10 +211,16 @@ def compute_account_flow(
             key = (f"acc:{src_name}", f"acc:{target_name}", tx_type, "iban", True)
             edge_agg[key]["value_cents"] += -amount
             edge_agg[key]["tx_count"] += 1
+            edge_agg[key]["transactions"].append(_tx_summary(tx))
+            if counterpart_tx is not None:
+                edge_agg[key]["transactions"].append(_tx_summary(counterpart_tx))
         elif amount > 0:
             key = (f"acc:{target_name}", f"acc:{src_name}", tx_type, "iban", True)
             edge_agg[key]["value_cents"] += amount
             edge_agg[key]["tx_count"] += 1
+            edge_agg[key]["transactions"].append(_tx_summary(tx))
+            if counterpart_tx is not None:
+                edge_agg[key]["transactions"].append(_tx_summary(counterpart_tx))
 
     # Priorität 2: 1:1-Gegenbuchungs-Pairing für verbleibende transfer/savings-Buchungen
     remaining = [c for c in transfer_candidates if c["id"] not in resolved_ids]
@@ -231,6 +257,8 @@ def compute_account_flow(
             key = (f"acc:{out_tx['account_name']}", f"acc:{best_in['account_name']}", kind, "paired", True)
             edge_agg[key]["value_cents"] += -out_tx["amount_cents"]
             edge_agg[key]["tx_count"] += 1
+            edge_agg[key]["transactions"].append(_tx_summary(out_tx))
+            edge_agg[key]["transactions"].append(_tx_summary(best_in))
 
     # Priorität 3: Fallback / Unzugeordnet
     unpaired_transfers: list[dict[str, Any]] = []
@@ -259,10 +287,12 @@ def compute_account_flow(
             key = (f"acc:{acct}", target, tx_type, "unmapped", False)
             edge_agg[key]["value_cents"] += -amount
             edge_agg[key]["tx_count"] += 1
+            edge_agg[key]["transactions"].append(_tx_summary(tx))
         elif amount > 0:
             key = ("ext:missing", f"acc:{acct}", tx_type, "unmapped", False)
             edge_agg[key]["value_cents"] += amount
             edge_agg[key]["tx_count"] += 1
+            edge_agg[key]["transactions"].append(_tx_summary(tx))
 
     all_account_names = set(account_stats.keys()) | referenced_accounts
     accounts = []
@@ -297,6 +327,10 @@ def compute_account_flow(
             "mapping_source": mapping_source,
             "paired": paired,
             "tx_count": vals["tx_count"],
+            "transactions": sorted(
+                vals["transactions"],
+                key=lambda t: (t["booking_date"], t["id"]),
+            ),
         }
         for (src, tgt, kind, mapping_source, paired), vals in sorted(
             edge_agg.items(),

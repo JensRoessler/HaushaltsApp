@@ -677,6 +677,10 @@ select:focus {
   z-index: 1;
 }
 
+.modal-content.modal-wide {
+  max-width: 920px;
+}
+
 .modal-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

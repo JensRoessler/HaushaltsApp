@@ -92,6 +92,9 @@ class TestAccountFlow(unittest.TestCase):
             edge_map[("acc:Girokonto", "acc:Tagesgeld", "transfer", "paired", True)]["tx_count"],
             1,
         )
+        paired_txs = edge_map[("acc:Girokonto", "acc:Tagesgeld", "transfer", "paired", True)]["transactions"]
+        self.assertEqual(len(paired_txs), 2)
+        self.assertEqual({t["account_name"] for t in paired_txs}, {"Girokonto", "Tagesgeld"})
 
         self.assertIn(("acc:Tagesgeld", "acc:Girokonto", "transfer", "paired", True), edge_map)
         self.assertEqual(
