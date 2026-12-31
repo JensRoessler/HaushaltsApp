@@ -540,6 +540,7 @@
         target: e.target,
         value: e.value_cents,
         kind: e.kind,
+        mapping_source: e.mapping_source,
         paired: e.paired,
         tx_count: e.tx_count,
         lineStyle: {
