@@ -279,6 +279,55 @@ class TestAccountFlow(unittest.TestCase):
         self.assertIn(("ext:income", "acc:Aktien", "income", 500000), edge_keys)
         self.assertIn(("acc:Aktien", "acc:Girokonto", "transfer", 150000), edge_keys)
 
+    def test_rename_account_propagates_to_transactions_and_flow(self) -> None:
+        with get_connection(self.db_path) as conn:
+            conn.executemany(
+                """
+                INSERT INTO transactions (
+                    dedup_hash, account_name, booking_date, amount_cents,
+                    counterparty, purpose, category, tx_type, category_source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    ("rn1", "DE89370400440532013000", "2026-12-01", 250000, "Arbeitgeber", "Gehalt", "Gehalt", "income", "manual"),
+                    ("rn2", "DE89370400440532013000", "2026-12-02", -50000, "Vermieter", "Miete", "Wohnen", "expense", "manual"),
+                ],
+            )
+            conn.commit()
+
+        # 1. Unregistriertes CSV-Konto (IBAN als Name) beim ersten Speichern umbenennen
+        r1 = self.client.post(
+            "/api/accounts",
+            json={
+                "name": "Hausbank Giro",
+                "source_name": "DE89370400440532013000",
+                "account_type": "checking",
+                "iban": "DE89370400440532013000",
+            },
+        )
+        self.assertEqual(r1.status_code, 200)
+        acc_id = r1.json()["account"]["id"]
+
+        flow1 = self.client.get("/api/accounts/flow").json()
+        self.assertEqual([a["account_name"] for a in flow1["accounts"]], ["Hausbank Giro"])
+        self.assertEqual(flow1["accounts"][0]["inflow_cents"], 250000)
+
+        # 2. Registriertes Konto erneut umbenennen
+        r2 = self.client.post(
+            "/api/accounts",
+            json={
+                "id": acc_id,
+                "name": "Hauptkonto",
+                "account_type": "checking",
+                "iban": "DE89370400440532013000",
+            },
+        )
+        self.assertEqual(r2.status_code, 200)
+
+        flow2 = self.client.get("/api/accounts/flow").json()
+        self.assertEqual([a["account_name"] for a in flow2["accounts"]], ["Hauptkonto"])
+        self.assertIn("acc:Hauptkonto", {n["id"] for n in flow2["nodes"]})
+
 
 if __name__ == "__main__":
     unittest.main()

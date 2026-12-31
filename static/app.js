@@ -851,6 +851,8 @@
 
   function resetAccountForm(prefill = {}) {
     document.getElementById("acc-reg-id").value = prefill.id || "";
+    document.getElementById("acc-reg-source-name").value =
+      prefill.registered === false && prefill.name ? prefill.name : "";
     document.getElementById("acc-reg-name").value = prefill.name || "";
     document.getElementById("acc-reg-type").value = prefill.account_type || "checking";
     document.getElementById("acc-reg-iban").value = prefill.iban || "";
@@ -952,9 +954,11 @@
   accountModalForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const idVal = document.getElementById("acc-reg-id").value;
+    const sourceNameVal = document.getElementById("acc-reg-source-name").value.trim();
     const payload = {
       id: idVal ? Number(idVal) : null,
       name: document.getElementById("acc-reg-name").value.trim(),
+      source_name: sourceNameVal || null,
       account_type: document.getElementById("acc-reg-type").value,
       iban: document.getElementById("acc-reg-iban").value.trim() || null,
       parent_account: document.getElementById("acc-reg-parent").value.trim() || null,

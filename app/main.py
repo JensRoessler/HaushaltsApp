@@ -23,6 +23,7 @@ CATEGORIES_PATH = BASE_DIR / "config" / "categories.json"
 class AccountUpsert(BaseModel):
     id: Optional[int] = None
     name: str
+    source_name: Optional[str] = None
     account_type: Literal["checking", "savings", "brokerage", "cash"] = "checking"
     iban: Optional[str] = None
     parent_account: Optional[str] = None
@@ -677,6 +678,16 @@ def upsert_account(payload: AccountUpsert, request: Request) -> Dict[str, Any]:
                 cur = nxt.lower() if nxt else None
 
         exclude_id = existing["id"] if existing is not None else -1
+        dup_name = conn.execute(
+            "SELECT id FROM accounts WHERE name = ? AND id != ?",
+            (name, exclude_id),
+        ).fetchone()
+        if dup_name is not None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Ein Konto mit dem Namen '{name}' existiert bereits.",
+            )
+
         if iban:
             dup = conn.execute(
                 "SELECT id, name FROM accounts WHERE iban = ? AND id != ?",
@@ -688,7 +699,11 @@ def upsert_account(payload: AccountUpsert, request: Request) -> Dict[str, Any]:
                     detail=f"IBAN {iban} ist bereits dem Konto '{dup['name']}' zugeordnet.",
                 )
 
+        source_name = (payload.source_name or "").strip() or None
+        old_name: Optional[str] = None
         if existing is not None:
+            if existing["name"] != name:
+                old_name = existing["name"]
             conn.execute(
                 """
                 UPDATE accounts
@@ -709,6 +724,8 @@ def upsert_account(payload: AccountUpsert, request: Request) -> Dict[str, Any]:
             )
             account_id = existing["id"]
         else:
+            if source_name and source_name != name:
+                old_name = source_name
             cursor = conn.execute(
                 """
                 INSERT INTO accounts (
@@ -726,6 +743,16 @@ def upsert_account(payload: AccountUpsert, request: Request) -> Dict[str, Any]:
                 ),
             )
             account_id = cursor.lastrowid
+
+        if old_name and old_name != name:
+            conn.execute(
+                "UPDATE transactions SET account_name = ? WHERE account_name = ?",
+                (name, old_name),
+            )
+            conn.execute(
+                "UPDATE accounts SET parent_account = ? WHERE LOWER(parent_account) = LOWER(?)",
+                (name, old_name),
+            )
 
         conn.commit()
         saved = dict(conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone())
