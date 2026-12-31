@@ -164,6 +164,13 @@ def compute_account_flow(
         if eligible_counterparts:
             eligible_counterparts.sort(key=lambda x: (x[0], x[1], x[2]))
             resolved_ids.add(eligible_counterparts[0][3]["id"])
+        else:
+            target_stats = account_stats[target_name]
+            target_stats["tx_count"] += 1
+            if amount < 0:
+                target_stats["inflow_cents"] += -amount
+            elif amount > 0:
+                target_stats["outflow_cents"] += amount
 
         if amount < 0:
             key = (f"acc:{src_name}", f"acc:{target_name}", tx_type, "iban", True)

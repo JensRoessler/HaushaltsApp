@@ -194,6 +194,15 @@ class TestAccountFlow(unittest.TestCase):
         # 3. Kontenfluss nutzt jetzt explizites IBAN-Mapping (mapping_source == "iban")
         flow_after = self.client.get("/api/accounts/flow").json()
         self.assertEqual(flow_after["unpaired_transfers"], [])
+        accounts_after = {a["account_name"]: a for a in flow_after["accounts"]}
+        self.assertEqual(accounts_after["Tagesgeld"]["inflow_cents"], 40000)
+        self.assertEqual(accounts_after["Tagesgeld"]["outflow_cents"], 0)
+        self.assertEqual(accounts_after["Tagesgeld"]["net_cents"], 40000)
+        self.assertEqual(accounts_after["Tagesgeld"]["tx_count"], 1)
+        self.assertEqual(accounts_after["Aktiendepot"]["inflow_cents"], 25000)
+        self.assertEqual(accounts_after["Aktiendepot"]["outflow_cents"], 0)
+        self.assertEqual(accounts_after["Aktiendepot"]["net_cents"], 25000)
+        self.assertEqual(accounts_after["Aktiendepot"]["tx_count"], 1)
         edge_map = {
             (e["source"], e["target"], e["kind"], e["mapping_source"], e["paired"]): e
             for e in flow_after["edges"]
