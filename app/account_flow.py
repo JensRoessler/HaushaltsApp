@@ -45,7 +45,7 @@ def compute_account_flow(
         registry_rows = [
             dict(r)
             for r in conn.execute(
-                "SELECT id, name, account_type, iban, is_external_tracked, notes, opening_balance_cents FROM accounts"
+                "SELECT id, name, account_type, iban, parent_account, is_external_tracked, notes, opening_balance_cents FROM accounts"
             ).fetchall()
         ]
         rows = [
@@ -64,15 +64,29 @@ def compute_account_flow(
 
     registry_by_name: dict[str, dict[str, Any]] = {}
     iban_to_account: dict[str, dict[str, Any]] = {}
+    parent_by_lower: dict[str, str] = {}
+    display_by_lower: dict[str, str] = {}
     for acc in registry_rows:
         name = (acc["name"] or "").strip()
         if not name:
             continue
         norm_iban = normalize_iban_value(acc.get("iban"))
-        acc_clean = {**acc, "name": name, "iban": norm_iban}
+        parent_raw = (acc.get("parent_account") or "").strip() or None
+        acc_clean = {**acc, "name": name, "iban": norm_iban, "parent_account": parent_raw}
         registry_by_name[name] = acc_clean
+        display_by_lower[name.lower()] = name
+        if parent_raw:
+            parent_by_lower[name.lower()] = parent_raw
         if norm_iban:
             iban_to_account[norm_iban] = acc_clean
+
+    def resolve_account_name(raw_name: str) -> str:
+        cur = raw_name
+        visited: set[str] = set()
+        while cur.lower() in parent_by_lower and cur.lower() not in visited:
+            visited.add(cur.lower())
+            cur = parent_by_lower[cur.lower()]
+        return display_by_lower.get(cur.lower(), cur)
 
     account_stats: dict[str, dict[str, int]] = defaultdict(
         lambda: {"inflow_cents": 0, "outflow_cents": 0, "tx_count": 0}
@@ -85,7 +99,8 @@ def compute_account_flow(
     transfer_candidates: list[dict[str, Any]] = []
 
     for row in rows:
-        acct = (row["account_name"] or "").strip() or "Unbekanntes Konto"
+        raw_acct = (row["account_name"] or "").strip() or "Unbekanntes Konto"
+        acct = resolve_account_name(raw_acct)
         amount = int(row["amount_cents"])
         tx_type = row["tx_type"]
 
@@ -138,7 +153,7 @@ def compute_account_flow(
             continue
 
         target_acc = iban_to_account[tx_iban]
-        target_name = target_acc["name"]
+        target_name = resolve_account_name(target_acc["name"])
         src_name = tx["account_name"]
         if target_name == src_name:
             continue

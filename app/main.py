@@ -25,6 +25,7 @@ class AccountUpsert(BaseModel):
     name: str
     account_type: Literal["checking", "savings", "brokerage", "cash"] = "checking"
     iban: Optional[str] = None
+    parent_account: Optional[str] = None
     is_external_tracked: int = Field(default=0, ge=0, le=1)
     notes: Optional[str] = None
     opening_balance_cents: Optional[int] = None
@@ -595,7 +596,7 @@ def list_accounts(request: Request) -> Dict[str, Any]:
             dict(r)
             for r in conn.execute(
                 """
-                SELECT id, name, account_type, iban, is_external_tracked,
+                SELECT id, name, account_type, iban, parent_account, is_external_tracked,
                        notes, opening_balance_cents, created_at
                 FROM accounts
                 ORDER BY LOWER(name) ASC
@@ -620,6 +621,7 @@ def list_accounts(request: Request) -> Dict[str, Any]:
                     "name": name,
                     "account_type": "checking",
                     "iban": None,
+                    "parent_account": None,
                     "is_external_tracked": 0,
                     "notes": None,
                     "opening_balance_cents": None,
@@ -641,7 +643,11 @@ def upsert_account(payload: AccountUpsert, request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail="Kontoname darf nicht leer sein.")
 
     iban = normalize_iban_value(payload.iban)
+    parent_account = (payload.parent_account or "").strip() or None
     notes = (payload.notes or "").strip() or None
+
+    if parent_account and parent_account.lower() == name.lower():
+        raise HTTPException(status_code=400, detail="Ein Konto kann nicht auf sich selbst verweisen.")
 
     with get_connection(db_path) as conn:
         existing = None
@@ -651,6 +657,24 @@ def upsert_account(payload: AccountUpsert, request: Request) -> Dict[str, Any]:
                 raise HTTPException(status_code=404, detail="Konto nicht gefunden")
         else:
             existing = conn.execute("SELECT * FROM accounts WHERE name = ?", (name,)).fetchone()
+
+        if parent_account:
+            all_parents = {
+                r["name"].strip().lower(): (r["parent_account"] or "").strip() or None
+                for r in conn.execute("SELECT name, parent_account FROM accounts").fetchall()
+            }
+            all_parents[name.lower()] = parent_account
+            visited = {name.lower()}
+            cur = parent_account.lower()
+            while cur:
+                if cur in visited:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Zyklische Konto-Verknüpfung (Alias-Kette) ist nicht erlaubt.",
+                    )
+                visited.add(cur)
+                nxt = all_parents.get(cur)
+                cur = nxt.lower() if nxt else None
 
         exclude_id = existing["id"] if existing is not None else -1
         if iban:
@@ -668,7 +692,7 @@ def upsert_account(payload: AccountUpsert, request: Request) -> Dict[str, Any]:
             conn.execute(
                 """
                 UPDATE accounts
-                SET name = ?, account_type = ?, iban = ?, is_external_tracked = ?,
+                SET name = ?, account_type = ?, iban = ?, parent_account = ?, is_external_tracked = ?,
                     notes = ?, opening_balance_cents = ?
                 WHERE id = ?
                 """,
@@ -676,6 +700,7 @@ def upsert_account(payload: AccountUpsert, request: Request) -> Dict[str, Any]:
                     name,
                     payload.account_type,
                     iban,
+                    parent_account,
                     payload.is_external_tracked,
                     notes,
                     payload.opening_balance_cents,
@@ -687,13 +712,14 @@ def upsert_account(payload: AccountUpsert, request: Request) -> Dict[str, Any]:
             cursor = conn.execute(
                 """
                 INSERT INTO accounts (
-                    name, account_type, iban, is_external_tracked, notes, opening_balance_cents
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    name, account_type, iban, parent_account, is_external_tracked, notes, opening_balance_cents
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     name,
                     payload.account_type,
                     iban,
+                    parent_account,
                     payload.is_external_tracked,
                     notes,
                     payload.opening_balance_cents,

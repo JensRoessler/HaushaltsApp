@@ -390,6 +390,11 @@
             <input type="text" id="acc-reg-iban" placeholder="z. B. DE89370400440532013000" spellcheck="false">
           </div>
           <div class="form-field full-span">
+            <label for="acc-reg-parent">Gehört zu Konto / Alias für (optional)</label>
+            <input type="text" id="acc-reg-parent" list="parent-accounts-datalist" placeholder="z. B. Aktiendepot (bündelt Buchungen im Kontenfluss)" autocomplete="off">
+            <datalist id="parent-accounts-datalist"></datalist>
+          </div>
+          <div class="form-field full-span">
             <label for="acc-reg-notes">Notizen (optional)</label>
             <input type="text" id="acc-reg-notes" placeholder="z. B. ING Extra-Konto">
           </div>
