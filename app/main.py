@@ -736,11 +736,12 @@ def get_analytics(
         ).fetchall()
 
         acc_rows = conn.execute(
-            "SELECT name, parent_account, opening_balance_cents FROM accounts"
+            "SELECT name, iban, parent_account, opening_balance_cents FROM accounts"
         ).fetchall()
         all_tx_bal_rows = conn.execute(
             """
-            SELECT SUBSTR(booking_date, 1, 7) AS ym, account_name, amount_cents
+            SELECT id, booking_date, SUBSTR(booking_date, 1, 7) AS ym,
+                   account_name, amount_cents, iban, tx_type
             FROM transactions
             ORDER BY booking_date ASC, id ASC
             """
@@ -785,6 +786,7 @@ def get_analytics(
     parent_by_lower: Dict[str, str] = {}
     display_by_lower: Dict[str, str] = {}
     opening_by_account: Dict[str, int] = defaultdict(int)
+    iban_to_resolved_acc: Dict[str, str] = {}
     known_accounts: set[str] = set()
 
     for acc in acc_rows:
@@ -812,18 +814,67 @@ def get_analytics(
         known_accounts.add(resolved)
         if acc["opening_balance_cents"] is not None:
             opening_by_account[resolved] += int(acc["opening_balance_cents"])
+        norm_iban = normalize_iban_value(acc["iban"])
+        if norm_iban:
+            iban_to_resolved_acc[norm_iban] = resolved
 
     tx_delta_by_month_acc: Dict[str, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
     bal_months_set: set[str] = set()
+    bal_transfer_candidates: List[Dict[str, Any]] = []
     for r in all_tx_bal_rows:
         ym = r["ym"]
         if not ym:
             continue
         raw_acc = (r["account_name"] or "").strip() or "Unbekanntes Konto"
         resolved = _resolve_acc(raw_acc)
+        amt = int(r["amount_cents"])
         known_accounts.add(resolved)
         bal_months_set.add(ym)
-        tx_delta_by_month_acc[ym][resolved] += int(r["amount_cents"])
+        tx_delta_by_month_acc[ym][resolved] += amt
+        if r["tx_type"] in ("transfer", "savings"):
+            bal_transfer_candidates.append(
+                {
+                    "id": r["id"],
+                    "booking_date": r["booking_date"],
+                    "ym": ym,
+                    "account_name": resolved,
+                    "amount_cents": amt,
+                    "iban": normalize_iban_value(r["iban"]),
+                }
+            )
+
+    # Gegenbuchungen für Konten ohne eigenen CSV-Import über IBAN-Mapping gutschreiben
+    bal_resolved_ids: set[int] = set()
+    for tx in bal_transfer_candidates:
+        if tx["id"] in bal_resolved_ids:
+            continue
+        tx_iban = tx["iban"]
+        if not tx_iban or tx_iban not in iban_to_resolved_acc:
+            continue
+        target_name = iban_to_resolved_acc[tx_iban]
+        src_name = tx["account_name"]
+        if target_name == src_name:
+            continue
+
+        bal_resolved_ids.add(tx["id"])
+        tx_date = datetime.strptime(tx["booking_date"][:10], "%Y-%m-%d").date()
+        amount = tx["amount_cents"]
+        eligible: List[tuple[int, str, int, Dict[str, Any]]] = []
+        for other in bal_transfer_candidates:
+            if other["id"] in bal_resolved_ids:
+                continue
+            if other["account_name"] != target_name or other["amount_cents"] != -amount:
+                continue
+            other_date = datetime.strptime(other["booking_date"][:10], "%Y-%m-%d").date()
+            day_diff = abs((tx_date - other_date).days)
+            if day_diff <= 2:
+                eligible.append((day_diff, other["booking_date"], other["id"], other))
+        if eligible:
+            eligible.sort(key=lambda x: (x[0], x[1], x[2]))
+            bal_resolved_ids.add(eligible[0][3]["id"])
+        else:
+            known_accounts.add(target_name)
+            tx_delta_by_month_acc[tx["ym"]][target_name] += -amount
 
     all_bal_months = sorted(bal_months_set)
     running_balances: Dict[str, int] = {acc: opening_by_account.get(acc, 0) for acc in known_accounts}
