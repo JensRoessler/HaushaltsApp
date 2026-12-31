@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Haushaltsbuch · Local-First</title>
+  <title>Haushaltsbuch</title>
   <link rel="stylesheet" href="/static/styles.css?v=20261231">
 </head>
 <body>
@@ -11,7 +11,6 @@
     <div class="header-inner">
       <div class="brand">
         <span class="brand-title">Haushaltsbuch</span>
-        <span class="brand-badge">Lokal · Offline</span>
       </div>
       <nav class="tabs" role="tablist" aria-label="Hauptnavigation">
         <button class="tab-btn active" data-tab="dashboard" role="tab" aria-selected="true">Dashboard</button>
@@ -20,7 +19,8 @@
           Import &amp; Aufräumen
           <span id="uncategorized-badge" class="badge hidden">0</span>
         </button>
-        <button class="tab-btn" data-tab="rules" role="tab" aria-selected="false">Regeln &amp; Buchungen</button>
+        <button class="tab-btn" data-tab="rules" role="tab" aria-selected="false">Regeln</button>
+        <button class="tab-btn" data-tab="transactions" role="tab" aria-selected="false">Buchungen</button>
       </nav>
       <button id="btn-theme-toggle" class="btn btn-secondary btn-sm theme-toggle" type="button" title="Farbschema wechseln">
         🌙 Dark
@@ -231,7 +231,7 @@
       </div>
     </section>
 
-    <!-- Tab 3: Regeln & Buchungen -->
+    <!-- Tab 4: Regeln -->
     <section id="tab-rules" class="tab-panel">
       <div class="card">
         <div class="card-header">
@@ -265,7 +265,10 @@
           <div id="rules-empty" class="empty-state hidden">Noch keine Regeln angelegt.</div>
         </div>
       </div>
+    </section>
 
+    <!-- Tab 5: Buchungen -->
+    <section id="tab-transactions" class="tab-panel">
       <div class="card">
         <div class="card-header">
           <h2>Alle Buchungen</h2>
@@ -492,6 +495,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/static/vendor/echarts.min.js"></script>
-  <script src="/static/app.js?v=20261231c"></script>
+  <script src="/static/app.js?v=20261231d"></script>
 </body>
 </html>

@@ -262,6 +262,7 @@
       loadUncategorized();
     } else if (tabName === "rules") {
       loadRules();
+    } else if (tabName === "transactions") {
       loadAllTransactions();
     }
   }
