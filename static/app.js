@@ -22,9 +22,26 @@
       toast.classList.add("hidden");
     }, 3500);
   }
+  
+  function getApiBase() {
+    const p = window.location.pathname || "/";
+    // Falls unter HA Ingress (/api/hassio_ingress/<token>/...), Prefix bis inkl. Token behalten
+    const ingressMatch = p.match(/^(\/api\/hassio_ingress\/[^/]+)/);
+    if (ingressMatch) {
+        return ingressMatch[1];
+    }
+    // Lokaler / Standalone-Betrieb: Verzeichnis des aktuellen Pfads (ohne Dateiname)
+    return p.endsWith("/") ? p.slice(0, -1) : p.replace(/\/[^/]*$/, "");
+  }
 
+  function resolveApiUrl(url) {
+    if (/^https?:\/\//i.test(url)) return url;
+    const clean = url.startsWith("/") ? url : `/${url}`;
+    return `${getApiBase()}${clean}`;
+  }
+                         
   async function apiJson(url, options = {}) {
-    const res = await fetch(url, options);
+    const res = await fetch(resolveApiUrl(url), options);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       let detail = data.detail;
