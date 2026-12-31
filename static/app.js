@@ -747,11 +747,14 @@
       return {
         source: e.source,
         target: e.target,
+        sourceLabel: nodeLabels[e.source] || e.source,
+        targetLabel: nodeLabels[e.target] || e.target,
         value: e.value_cents,
         kind: e.kind,
         mapping_source: e.mapping_source,
         paired: e.paired,
         tx_count: e.tx_count,
+        transactions: e.transactions || [],
         lineStyle: {
           color,
           width,
