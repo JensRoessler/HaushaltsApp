@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_DB_PATH = BASE_DIR / "data" / "haushaltsbuch.db"
+DEFAULT_DB_PATH = Path(
+    os.environ.get("HAUSHALTSBUCH_DB", str(BASE_DIR / "data" / "haushaltsbuch.db"))
+)
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS rules (

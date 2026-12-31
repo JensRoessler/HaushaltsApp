@@ -1,0 +1,15 @@
+name: "Haushaltsbuch"
+description: "Lokales Haushaltsbuch mit CSV-Import, Regel-Engine, Kontenfluss und Dashboards"
+version: "1.0.0"
+slug: "haushaltsbuch"
+arch:
+  - aarch64
+  - armv7
+  - amd64
+init: false
+startup: application
+boot: auto
+ports:
+  8000/tcp: 8000
+ports_description:
+  8000/tcp: "Web-Oberfläche (nur im Heimnetz / VPN verwenden)"
